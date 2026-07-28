@@ -1,0 +1,10 @@
+dependencies {
+    // Agent 需要持续输出模型结果，使用 WebFlux 支撑流式响应和非阻塞工具编排。
+    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+
+    // 只引入模型无关的 ChatClient API，具体模型 Starter 等选定供应商后再添加。
+    implementation 'org.springframework.ai:spring-ai-client-chat'
+
+    // Agent 通过 MCP 调用工具；默认关闭自动连接，避免未配置服务地址时阻塞启动。
+    implementation 'org.springframework.ai:spring-ai-starter-mcp-client-webflux'
+}

@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: agent-service
+  ai:
+    mcp:
+      client:
+        # 未配置 MCP 服务地址前关闭自动连接，保证 Agent 可以独立启动和发布。
+        enabled: false
+
+server:
+  port: 8000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Agent 服务默认只暴露基础探针，业务指标后续按运维要求逐项开放。
+        include: health,info

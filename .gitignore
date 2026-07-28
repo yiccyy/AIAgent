@@ -1,0 +1,15 @@
+.gradle/
+build/
+**/build/
+
+.idea/
+*.iml
+.vscode/
+
+.DS_Store
+logs/
+*.log
+
+.env
+application-local.yml
+application-local.yaml

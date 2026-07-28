@@ -1,0 +1,4 @@
+dependencies {
+    // 管理端以同步配置和文档管理为主，使用 WebMVC 可以降低阻塞型数据访问的复杂度。
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+}

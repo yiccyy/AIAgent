@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: rag-manager
+
+server:
+  port: 8200
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 管理端涉及知识库操作，默认仅保留健康检查和基础信息。
+        include: health,info

@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: mcp-server
+  ai:
+    mcp:
+      server:
+        name: aiagent-mcp-server
+        version: 0.1.0
+        # Streamable-HTTP 是当前推荐协议，替代已经废弃的 SSE 模式。
+        protocol: STREAMABLE
+
+server:
+  port: 8101
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 空项目只暴露基础探针，其他运维端点按安全策略逐项开放。
+        include: health,info

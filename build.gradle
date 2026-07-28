@@ -1,0 +1,55 @@
+plugins {
+    id 'base'
+    id 'org.springframework.boot' version '4.1.0' apply false
+}
+
+group = 'com.aiagent'
+version = '0.1.0-SNAPSHOT'
+
+// 只给叶子应用启用 Spring Boot，避免 app 聚合项目被误打包成可执行 JAR。
+def applicationProjects = [
+    project(':app:agent-service'),
+    project(':app:mcp-server'),
+    project(':app:rag-manager'),
+    project(':app:rag-service')
+]
+
+configure(applicationProjects) {
+    apply plugin: 'java'
+    apply plugin: 'org.springframework.boot'
+
+    group = rootProject.group
+    version = rootProject.version
+
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(17)
+        }
+    }
+
+    dependencies {
+        // 使用原生 BOM 统一 Spring Boot 与 Spring AI 版本。
+        // 这样可以避免各微服务独立升级后产生版本漂移。
+        implementation platform('org.springframework.boot:spring-boot-dependencies:4.1.0')
+        implementation platform('org.springframework.ai:spring-ai-bom:2.0.0')
+
+        implementation 'org.springframework.boot:spring-boot-starter-actuator'
+        implementation 'org.springframework.boot:spring-boot-starter-validation'
+
+        // annotationProcessor 不继承 implementation 的约束，需要单独导入 Boot BOM。
+        annotationProcessor platform('org.springframework.boot:spring-boot-dependencies:4.1.0')
+        annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
+
+        testImplementation 'org.springframework.boot:spring-boot-starter-test'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.compilerArgs += ['-parameters']
+    }
+
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+    }
+}

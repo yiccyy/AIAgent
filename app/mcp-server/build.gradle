@@ -1,0 +1,5 @@
+dependencies {
+    // MCP 使用 WebFlux Streamable-HTTP 传输，为 Agent 提供标准工具和资源协议入口。
+    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+    implementation 'org.springframework.ai:spring-ai-starter-mcp-server-webflux'
+}
