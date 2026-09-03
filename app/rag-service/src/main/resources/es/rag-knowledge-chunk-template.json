@@ -1,0 +1,47 @@
+{
+  "index_patterns": ["rag-knowledge-chunk-*"],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "1s"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "chunkId": {"type": "keyword"},
+        "documentId": {"type": "keyword"},
+        "knowledgeBaseId": {"type": "keyword"},
+        "tenantId": {"type": "keyword"},
+        "sourceUri": {"type": "keyword"},
+        "sourceType": {"type": "keyword"},
+        "searchTerms": {"type": "keyword"},
+        "chunkStrategyVersion": {"type": "keyword"},
+        "contentHash": {"type": "keyword"},
+        "embeddingModel": {"type": "keyword"},
+        "headingPath": {"type": "keyword"},
+        "permissions": {"type": "keyword"},
+        "status": {"type": "keyword"},
+        "title": {"type": "text", "analyzer": "cjk", "search_analyzer": "cjk"},
+        "retrievalContent": {"type": "text", "analyzer": "cjk", "search_analyzer": "cjk"},
+        "content": {"type": "text", "index": false},
+        "chunkIndex": {"type": "integer"},
+        "documentVersion": {"type": "integer"},
+        "createdAt": {"type": "date"},
+        "updatedAt": {"type": "date"},
+        "embedding": {"type": "dense_vector", "dims": 1024, "similarity": "cosine"},
+        "location": {
+          "type": "object",
+          "dynamic": false,
+          "properties": {
+            "sourceUri": {"type": "keyword"},
+            "lineStart": {"type": "integer"},
+            "lineEnd": {"type": "integer"}
+          }
+        },
+        "extra": {"type": "flattened"}
+      }
+    }
+  }
+}

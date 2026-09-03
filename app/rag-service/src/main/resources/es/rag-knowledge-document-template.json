@@ -1,0 +1,29 @@
+{
+  "index_patterns": ["rag-knowledge-document-*"],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "1s"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "documentId": {"type": "keyword"},
+        "knowledgeBaseId": {"type": "keyword"},
+        "title": {"type": "text", "analyzer": "cjk", "search_analyzer": "cjk"},
+        "content": {"type": "text", "index": false},
+        "sourceUri": {"type": "keyword"},
+        "documentVersion": {"type": "integer"},
+        "status": {"type": "keyword"},
+        "chunkCount": {"type": "integer"},
+        "chunkStrategyVersion": {"type": "keyword"},
+        "embeddingModel": {"type": "keyword"},
+        "contentHash": {"type": "keyword"},
+        "createdAt": {"type": "date"},
+        "updatedAt": {"type": "date"}
+      }
+    }
+  }
+}

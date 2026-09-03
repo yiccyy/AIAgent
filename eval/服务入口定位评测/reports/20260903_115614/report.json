@@ -1,0 +1,2483 @@
+{
+  "eval_name": "当前项目服务入口定位检索评测",
+  "evaluation_layer": "rag-service",
+  "case_file": "eval/服务入口定位评测/cases.json",
+  "generated_at": "2026-09-03T03:59:07.873144+00:00",
+  "endpoint": "http://localhost:8201/internal/v1/rag/service-entry/search",
+  "health": {
+    "status": "healthy",
+    "http_status": 200,
+    "body": {
+      "groups": [
+        "liveness",
+        "readiness"
+      ],
+      "status": "UP"
+    },
+    "latency_ms": 15
+  },
+  "metrics": {
+    "case_count": 25,
+    "evaluated_case_count": 25,
+    "entry_service_hit_at_1": 0.8,
+    "entry_service_recall_at_3": 0.96,
+    "entry_service_mrr_at_3": 0.8666666666666667,
+    "no_result_count": 0,
+    "error_count": 0,
+    "average_latency_ms": 434,
+    "p95_latency_ms": 516
+  },
+  "cases": [
+    {
+      "case_id": "ENTRY-SERVICE-DEV-01",
+      "title": "播放页预发环境异常定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "open.bangumi.view-gateway",
+      "request": {
+        "problemDescription": "播放页预发环境又挂了",
+        "clues": []
+      },
+      "returned_top1": "open.bangumi.view-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "open.bangumi.view-gateway",
+          "score": 0.0454859659075737,
+          "service_name": "视频播放详情页 BFF 网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 2,
+          "app_id": "main.bangumi.season-gateway",
+          "score": 0.01676265150308609,
+          "service_name": "番剧/OGV 内容的对外 HTTP 网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.player-service",
+          "score": 0.009680277667939663,
+          "service_name": "播放器业务服务",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 415,
+      "raw_response": {
+        "query": "播放页预发环境又挂了",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "main.bangumi.season-gateway",
+            "serviceName": "番剧/OGV 内容的对外 HTTP 网关",
+            "entryType": "是",
+            "responsibility": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据",
+            "businessScope": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据、内部 RPC 接口供平台内部服务调用",
+            "keywords": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据、内部 RPC 接口供平台内部服务调用",
+            "identifiers": "app_id、main.bangumi.season-gateway、season、HTTP、gRPC、pleiades.business.gateway.season、RPC、buvid",
+            "firstCheck": "用户描述命中 番剧/OGV 内容的对外 HTTP 网关 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "main.bangumi.season-gateway",
+            "documentVersion": 1,
+            "chunkId": "c032c8361edb2f3539bf6a9dcd2080be",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.season-gateway.md",
+            "score": 0.01676265150308609
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.player-service",
+            "serviceName": "播放器业务服务",
+            "entryType": "是",
+            "responsibility": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格",
+            "businessScope": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "keywords": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "identifiers": "open.bangumi.player-service、app/player/service、pleiades.business.service.player、verifyPlay、playInfo、fightingPlay、verifyPayPlay、FastPlayQnExpService",
+            "firstCheck": "用户描述命中 播放器业务服务 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.player-service",
+            "documentVersion": 1,
+            "chunkId": "8400dbc31bd343c1892bfcbc6cbf1872",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.player-service.md",
+            "score": 0.009680277667939663
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "open.bangumi.view-gateway",
+          "serviceName": "视频播放详情页 BFF 网关",
+          "entryType": "是",
+          "responsibility": "负责播放详情页的展示数据聚合和多端适配，包括选集列表、EP 信息、剧集切换、剧集简介及页面展示所需的 Season、Section 等数据",
+          "businessScope": "播放详情页、选集列表、EP 列表和详情、剧集切换、剧集简介、Season/Section 数据及多端播放页展示",
+          "keywords": "播放详情页、选集、选集列表、EP、剧集切换、剧集简介、Season、Section、播放页字段缺失、分节",
+          "identifiers": "ViewSeason、expLayers",
+          "firstCheck": "播放详情页打不开或字段缺失、选集列表、EP、剧集切换、剧集简介展示异常时，先查本服务。",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "open.bangumi.view-gateway",
+          "documentVersion": 5,
+          "chunkId": "7693a6626171424d04efd8fc704efbaf",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.view-gateway.md",
+          "score": 0.0454859659075737
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-02",
+      "title": "iPad HD 离线缓存权限异常定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "iPad HD 离线缓存权限校验问题，是会员但是看不了",
+        "clues": []
+      },
+      "returned_top1": "main.bangumi.player-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.04951972886919975,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 2,
+          "app_id": "open.bangumi.player-service",
+          "score": 0.02818276546895504,
+          "service_name": "播放器业务服务",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "playauth-service",
+          "score": 0.019840361550450325,
+          "service_name": "播放鉴权服务",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 434,
+      "raw_response": {
+        "query": "iPad HD 离线缓存权限校验问题，是会员但是看不了",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "open.bangumi.player-service",
+            "serviceName": "播放器业务服务",
+            "entryType": "是",
+            "responsibility": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格",
+            "businessScope": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "keywords": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "identifiers": "open.bangumi.player-service、app/player/service、pleiades.business.service.player、verifyPlay、playInfo、fightingPlay、verifyPayPlay、FastPlayQnExpService",
+            "firstCheck": "用户描述命中 播放器业务服务 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.player-service",
+            "documentVersion": 1,
+            "chunkId": "8400dbc31bd343c1892bfcbc6cbf1872",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.player-service.md",
+            "score": 0.02818276546895504
+          },
+          {
+            "rank": 3,
+            "appId": "playauth-service",
+            "serviceName": "播放鉴权服务",
+            "entryType": "是",
+            "responsibility": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制",
+            "businessScope": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制、清晰度限制：根据用户权益确定可用、DRM 登录检查：DRM 加密视频需要用户登录",
+            "keywords": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制、清晰度限制：根据用户权益确定可用、DRM 登录检查：DRM 加密视频需要用户登录",
+            "identifiers": "app/playauth-service/、pgc/service.playauth、app/playauth-service/cmd/main.go",
+            "firstCheck": "用户描述命中 播放鉴权服务 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "playauth-service",
+            "documentVersion": 1,
+            "chunkId": "871dccf3aff65ddc31ef14f6af08e4cf",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/playauth-service.md",
+            "score": 0.019840361550450325
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "serviceName": "播放器网关服务",
+          "entryType": "是，属于 OGV 播放链路入口与编排服务",
+          "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+          "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+          "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+          "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+          "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+          "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+          "documentId": "main.bangumi.player-gateway",
+          "documentVersion": 7,
+          "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+          "score": 0.04951972886919975
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-03",
+      "title": "观影券按钮未展示定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "有用户反馈说领取了观影券，但是播放的时候没有展示用券按钮。mid=5919，今天上午12点有请求",
+        "clues": []
+      },
+      "returned_top1": "main.bangumi.player-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.8595190644264221,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 2,
+          "app_id": "ogv.ogv.ogv-coupon-manager",
+          "score": 0.17793574929237366,
+          "service_name": "优惠券管理后台服务。面向内部运营人员",
+          "entry_type": "否"
+        },
+        {
+          "rank": 3,
+          "app_id": "ogv.ogv.ogv-coupon-service",
+          "score": 0.061945799738168716,
+          "service_name": "优惠券核心服务。以 gRPC 对外暴露 CouponPlatform 服务，提供优惠券的领取、使用、查询、核销、状态更新等全套核心能力",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 395,
+      "raw_response": {
+        "query": "有用户反馈说领取了观影券，但是播放的时候没有展示用券按钮。mid=5919，今天上午12点有请求",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "ogv.ogv.ogv-coupon-manager",
+            "serviceName": "优惠券管理后台服务。面向内部运营人员",
+            "entryType": "否",
+            "responsibility": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包",
+            "businessScope": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包、兑换码管理：为批次生成并下载兑换券码，支持批次绑定/黑名单关系",
+            "keywords": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包、兑换码管理：为批次生成并下载兑换券码，支持批次绑定/黑名单关系",
+            "identifiers": "app_id、HTTP、gRPC",
+            "firstCheck": "用户描述命中本服务职责范围时，优先先查本服务确认请求和下游证据。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.ogv-coupon-manager",
+            "documentVersion": 1,
+            "chunkId": "1d6e5d9a51f419cb9f96d408aec6f6bc",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.ogv-coupon-manager.md",
+            "score": 0.17793574929237366
+          },
+          {
+            "rank": 3,
+            "appId": "ogv.ogv.ogv-coupon-service",
+            "serviceName": "优惠券核心服务。以 gRPC 对外暴露 CouponPlatform 服务，提供优惠券的领取、使用、查询、核销、状态更新等全套核心能力",
+            "entryType": "是",
+            "responsibility": "优惠券领取：处理用户单张领取和批量领取请求，校验领取规则，更新库存并记录、优惠券使用与核销：提供 couponSimpleUse、couponUsing、cancelMultiCoupons等完整的使用生命周期接口、优惠券查询：支持我、批次与绑定规则管理：提供批次规则查询、批次统计、批次列表查询、批次绑定关系更新等接口，供管理侧调用",
+            "businessScope": "优惠券领取：处理用户单张领取和批量领取请求，校验领取规则，更新库存并记录、优惠券使用与核销：提供 couponSimpleUse、couponUsing、cancelMultiCoupons等完整的使用生命周期接口、优惠券查询：支持我、批次与绑定规则管理：提供批次规则查询、批次统计、批次列表查询、批次绑定关系更新等接口，供管理侧调用、领取资格预校验：checkReceive 和 checkReceiveAndSimpleUse 提供领取资格校验，用于前端展示和下单前校验",
+            "keywords": "优惠券领取：处理用户单张领取和批量领取请求，校验领取规则，更新库存并记录、优惠券使用与核销：提供 couponSimpleUse、couponUsing、cancelMultiCoupons等完整的使用生命周期接口、优惠券查询：支持我、批次与绑定规则管理：提供批次规则查询、批次统计、批次列表查询、批次绑定关系更新等接口，供管理侧调用、领取资格预校验：checkReceive 和 checkReceiveAndSimpleUse 提供领取资格校验，用于前端展示和下单前校验",
+            "identifiers": "couponByTokens",
+            "firstCheck": "用户描述命中 优惠券核心服务。以 gRPC 对外暴露 CouponPlatform 服务，提供优惠券的领取、使用、查询、核销、状态更新等全套核心能力 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.ogv-coupon-service",
+            "documentVersion": 1,
+            "chunkId": "2009f69c27b81ea0fb0dc14e4caf3502",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.ogv-coupon-service.md",
+            "score": 0.061945799738168716
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "serviceName": "播放器网关服务",
+          "entryType": "是，属于 OGV 播放链路入口与编排服务",
+          "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+          "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+          "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+          "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+          "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+          "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+          "documentId": "main.bangumi.player-gateway",
+          "documentVersion": 7,
+          "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+          "score": 0.8595190644264221
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-04",
+      "title": "频道页猜你喜欢空白定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "ogv.ogv.app-page",
+      "request": {
+        "problemDescription": "频道页猜你喜欢feed流预发环境偶尔会空白，最近变频繁了",
+        "clues": []
+      },
+      "returned_top1": "ogv.ogv.app-page",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "ogv.ogv.app-page",
+          "score": 0.11645495146512985,
+          "service_name": "频道页与内容页面聚合服务",
+          "entry_type": "部分"
+        },
+        {
+          "rank": 2,
+          "app_id": "open.bangumi.review-gateway",
+          "score": 0.0012931141536682844,
+          "service_name": "OGV 评论/评分网关，同时暴露 HTTP 接口和少量 gRPC 接口，面向客户端提供番剧/电影点评、社区 IP 内容聚合、榜单、用户追番/想看、收藏夹、哔看度导出等功能",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.operation-service",
+          "score": 0.0008734725415706635,
+          "service_name": "运营模块内容配置 Service",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 454,
+      "raw_response": {
+        "query": "频道页猜你喜欢feed流预发环境偶尔会空白，最近变频繁了",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "open.bangumi.review-gateway",
+            "serviceName": "OGV 评论/评分网关，同时暴露 HTTP 接口和少量 gRPC 接口，面向客户端提供番剧/电影点评、社区 IP 内容聚合、榜单、用户追番/想看、收藏夹、哔看度导出等功能",
+            "entryType": "是",
+            "responsibility": "综合点评 Feed 流及评论标签查询，聚合来自 pgc.service.review 的数据、电影社区榜单及春节榜单、星粉榜查询接口、IP 社区 C 端服务",
+            "businessScope": "综合点评 Feed 流及评论标签查询，聚合来自 pgc.service.review 的数据、电影社区榜单及春节榜单、星粉榜查询接口、IP 社区 C 端服务、哔看度点评发布、列表获取及运营后台 CSV 导出能力",
+            "keywords": "综合点评 Feed 流及评论标签查询，聚合来自 pgc.service.review 的数据、电影社区榜单及春节榜单、星粉榜查询接口、IP 社区 C 端服务、哔看度点评发布、列表获取及运营后台 CSV 导出能力",
+            "identifiers": "app_id、HTTP、gRPC",
+            "firstCheck": "用户描述命中 OGV 评论/评分网关，同时暴露 HTTP 接口和少量 gRPC 接口，面向客户端提供番剧/电影点评、社区 IP 内容聚合、榜单、用户追番/想看、收藏夹、哔看度导出等功能 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.review-gateway",
+            "documentVersion": 1,
+            "chunkId": "f3cb13152034288aad11956340a374ef",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.review-gateway.md",
+            "score": 0.0012931141536682844
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.operation-service",
+            "serviceName": "运营模块内容配置 Service",
+            "entryType": "是",
+            "responsibility": "运营位/模块管理：维护运营位、运营模块和运营页的配置数据，支持版本控制和分类缓存清理、模块动态化：管理模块 ID 与前端 VO 卡片类型的映射关系及数据源配置，通过 gRPC供网关侧实时查询、活动与字典服务：维护 Season 级活动信息及各类字典/白名单数据，通过 gRPC 向社区服务和下游网关暴露、Databus 发布：向 PgcOperationCTR-T 发布运营位点击率数据，向 Channel-T 发布频道变更事件",
+            "businessScope": "运营位/模块管理：维护运营位、运营模块和运营页的配置数据，支持版本控制和分类缓存清理、模块动态化：管理模块 ID 与前端 VO 卡片类型的映射关系及数据源配置，通过 gRPC供网关侧实时查询、活动与字典服务：维护 Season 级活动信息及各类字典/白名单数据，通过 gRPC 向社区服务和下游网关暴露、Databus 发布：向 PgcOperationCTR-T 发布运营位点击率数据，向 Channel-T 发布频道变更事件、缓存管理：通过 CacheNotifyController 接收 Binlog 回调，精准清理运营位/模块/自定义规则的本地缓存",
+            "keywords": "运营位/模块管理：维护运营位、运营模块和运营页的配置数据，支持版本控制和分类缓存清理、模块动态化：管理模块 ID 与前端 VO 卡片类型的映射关系及数据源配置，通过 gRPC供网关侧实时查询、活动与字典服务：维护 Season 级活动信息及各类字典/白名单数据，通过 gRPC 向社区服务和下游网关暴露、Databus 发布：向 PgcOperationCTR-T 发布运营位点击率数据，向 Channel-T 发布频道变更事件、缓存管理：通过 CacheNotifyController 接收 Binlog 回调，精准清理运营位/模块/自定义规则的本地缓存",
+            "identifiers": "toperationmodule、ModuleDynamicGrpc、CacheNotifyController",
+            "firstCheck": "用户描述命中 运营模块内容配置 Service 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.operation-service",
+            "documentVersion": 1,
+            "chunkId": "fc591261ae7581d263273ba1941c0cf0",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.operation-service.md",
+            "score": 0.0008734725415706635
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "ogv.ogv.app-page",
+          "serviceName": "频道页与内容页面聚合服务",
+          "entryType": "部分",
+          "responsibility": "负责 App、Web、M 站等端的频道页和内容页面聚合，包括追番 Tab、影视 Tab、六大品类频道页及各类二级频道页",
+          "businessScope": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片频道页、二级频道页、页面模块、Feed 流和运营位",
+          "keywords": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片、二级频道页、Feed、页面模块、运营位",
+          "identifiers": "ogv.ogv.app-page、app/app/page、feed.app.apppage、PageController、PageV2Controller、PcPageController、WebPageController、app.expLayers",
+          "firstCheck": "App、Web、M 站等端的频道页、追番 Tab、影视 Tab、六大品类频道页或二级频道页出现空白、模块缺失、Feed 异常、Tab 异常时，先查本服务；",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "ogv.ogv.app-page",
+          "documentVersion": 3,
+          "chunkId": "8ad1fed8fe4b61229eb61cdd08374d30",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.app-page.md",
+          "score": 0.11645495146512985
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-05",
+      "title": "榜单跳转播放起播集数异常定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "从榜单列表显示观看进度为0，跳转进播放页为什么从第2集开始起播？",
+        "clues": []
+      },
+      "returned_top1": "main.bangumi.player-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.017440492287278175,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 2,
+          "app_id": "open.bangumi.bangumi-history-job",
+          "score": 0.011162946000695229,
+          "service_name": "番剧历史进度批处理 Job",
+          "entry_type": "部分"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.progress-service",
+          "score": 0.007788440212607384,
+          "service_name": "播放进度服务",
+          "entry_type": "否"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 528,
+      "raw_response": {
+        "query": "从榜单列表显示观看进度为0，跳转进播放页为什么从第2集开始起播？",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "open.bangumi.bangumi-history-job",
+            "serviceName": "番剧历史进度批处理 Job",
+            "entryType": "部分",
+            "responsibility": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入",
+            "businessScope": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入、Memcache 缓存，加速进度、/test/ HTTP 接口，用于验证 TaiShan 写入、读取和扫描功能",
+            "keywords": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入、Memcache 缓存，加速进度、/test/ HTTP 接口，用于验证 TaiShan 写入、读取和扫描功能",
+            "identifiers": "MergePlayPro-T、FilterSeasonTask、ProgressMemcacheKeys",
+            "firstCheck": "用户描述命中 番剧历史进度批处理 Job 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.bangumi-history-job",
+            "documentVersion": 3,
+            "chunkId": "3bb2982ada4be6c08e64eb9adaded555",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.bangumi-history-job.md",
+            "score": 0.011162946000695229
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.progress-service",
+            "serviceName": "播放进度服务",
+            "entryType": "否",
+            "responsibility": "通过 gRPC 提供按 mid 或 buvid 查询多 season 播放进度、最近观看列表、进度档案、进度数据持久化至 Taishan KV 存储、最近观看记录存储于独立 Redis Cluster，使用 Redisson 做分布式锁、通过内部 REST 接口供内部服务 HTTP 调用",
+            "businessScope": "通过 gRPC 提供按 mid 或 buvid 查询多 season 播放进度、最近观看列表、进度档案、进度数据持久化至 Taishan KV 存储、最近观看记录存储于独立 Redis Cluster，使用 Redisson 做分布式锁、通过内部 REST 接口供内部服务 HTTP 调用、定期任务从 season.service 同步可用 season 白名单，过滤进度数据",
+            "keywords": "通过 gRPC 提供按 mid 或 buvid 查询多 season 播放进度、最近观看列表、进度档案、进度数据持久化至 Taishan KV 存储、最近观看记录存储于独立 Redis Cluster，使用 Redisson 做分布式锁、通过内部 REST 接口供内部服务 HTTP 调用、定期任务从 season.service 同步可用 season 白名单，过滤进度数据",
+            "identifiers": "discoverygrpcport=9001、byMid、profileByMid、/pgc/internal/progress/by-mid、FilterSeasonTask",
+            "firstCheck": "用户描述命中本服务职责范围时，优先先查本服务确认请求和下游证据。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.progress-service",
+            "documentVersion": 3,
+            "chunkId": "0c4a3440fff2867b34b7ff17d3c53be6",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.progress-service.md",
+            "score": 0.007788440212607384
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "serviceName": "播放器网关服务",
+          "entryType": "是，属于 OGV 播放链路入口与编排服务",
+          "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+          "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+          "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+          "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+          "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+          "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+          "documentId": "main.bangumi.player-gateway",
+          "documentVersion": 7,
+          "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+          "score": 0.017440492287278175
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-06",
+      "title": "播放页预发环境无法打开定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "open.bangumi.view-gateway",
+      "request": {
+        "problemDescription": "预发环境的播放页打不开了，重试好多次还是白屏",
+        "clues": []
+      },
+      "returned_top1": "open.bangumi.view-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "open.bangumi.view-gateway",
+          "score": 0.25630855560302734,
+          "service_name": "视频播放详情页 BFF 网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 2,
+          "app_id": "ogv.ogv.premiere-service",
+          "score": 0.033087778836488724,
+          "service_name": "首播/首映服务",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "main.bangumi.season-gateway",
+          "score": 0.02409268543124199,
+          "service_name": "番剧/OGV 内容的对外 HTTP 网关",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 472,
+      "raw_response": {
+        "query": "预发环境的播放页打不开了，重试好多次还是白屏",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "ogv.ogv.premiere-service",
+            "serviceName": "首播/首映服务",
+            "entryType": "是",
+            "responsibility": "首播 Episode、通过 Broadcast/推送服务向直播房间下发弹幕控制指令，驱动客户端实时展示首播效果、对外提供 HTTP和 gRPC双协议状态查询，支持单个及批量 epid 查询、内部 REST 接口，供运营/媒资侧查询 Episode 是否为首播剧集",
+            "businessScope": "首播 Episode、通过 Broadcast/推送服务向直播房间下发弹幕控制指令，驱动客户端实时展示首播效果、对外提供 HTTP和 gRPC双协议状态查询，支持单个及批量 epid 查询、内部 REST 接口，供运营/媒资侧查询 Episode 是否为首播剧集、内置延迟队列，对首播更新事件进行重试推送，保证消息可靠到达",
+            "keywords": "首播 Episode、通过 Broadcast/推送服务向直播房间下发弹幕控制指令，驱动客户端实时展示首播效果、对外提供 HTTP和 gRPC双协议状态查询，支持单个及批量 epid 查询、内部 REST 接口，供运营/媒资侧查询 Episode 是否为首播剧集、内置延迟队列，对首播更新事件进行重试推送，保证消息可靠到达",
+            "identifiers": "app_id、HTTP、gRPC、Episode、StatusRpcController、ep_id",
+            "firstCheck": "用户描述命中 首播/首映服务 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.premiere-service",
+            "documentVersion": 1,
+            "chunkId": "f3d93f3afd6a4ae36c07b87d9e36f19b",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.premiere-service.md",
+            "score": 0.033087778836488724
+          },
+          {
+            "rank": 3,
+            "appId": "main.bangumi.season-gateway",
+            "serviceName": "番剧/OGV 内容的对外 HTTP 网关",
+            "entryType": "是",
+            "responsibility": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据",
+            "businessScope": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据、内部 RPC 接口供平台内部服务调用",
+            "keywords": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据、内部 RPC 接口供平台内部服务调用",
+            "identifiers": "app_id、main.bangumi.season-gateway、season、HTTP、gRPC、pleiades.business.gateway.season、RPC、buvid",
+            "firstCheck": "用户描述命中 番剧/OGV 内容的对外 HTTP 网关 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "main.bangumi.season-gateway",
+            "documentVersion": 1,
+            "chunkId": "c032c8361edb2f3539bf6a9dcd2080be",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.season-gateway.md",
+            "score": 0.02409268543124199
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "open.bangumi.view-gateway",
+          "serviceName": "视频播放详情页 BFF 网关",
+          "entryType": "是",
+          "responsibility": "负责播放详情页的展示数据聚合和多端适配，包括选集列表、EP 信息、剧集切换、剧集简介及页面展示所需的 Season、Section 等数据",
+          "businessScope": "播放详情页、选集列表、EP 列表和详情、剧集切换、剧集简介、Season/Section 数据及多端播放页展示",
+          "keywords": "播放详情页、选集、选集列表、EP、剧集切换、剧集简介、Season、Section、播放页字段缺失、分节",
+          "identifiers": "ViewSeason、expLayers",
+          "firstCheck": "播放详情页打不开或字段缺失、选集列表、EP、剧集切换、剧集简介展示异常时，先查本服务。",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "open.bangumi.view-gateway",
+          "documentVersion": 5,
+          "chunkId": "7693a6626171424d04efd8fc704efbaf",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.view-gateway.md",
+          "score": 0.25630855560302734
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-07",
+      "title": "播放页预发环境请求报错定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "open.bangumi.view-gateway",
+      "request": {
+        "problemDescription": "刚才预发的播放页还能用，现在进入页面直接报错，帮忙看下是什么问题",
+        "clues": []
+      },
+      "returned_top1": "open.bangumi.view-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "open.bangumi.view-gateway",
+          "score": 0.056817226111888885,
+          "service_name": "视频播放详情页 BFF 网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 2,
+          "app_id": "main.bangumi.season-gateway",
+          "score": 0.01871952973306179,
+          "service_name": "番剧/OGV 内容的对外 HTTP 网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.0071155112236738205,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 414,
+      "raw_response": {
+        "query": "刚才预发的播放页还能用，现在进入页面直接报错，帮忙看下是什么问题",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "main.bangumi.season-gateway",
+            "serviceName": "番剧/OGV 内容的对外 HTTP 网关",
+            "entryType": "是",
+            "responsibility": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据",
+            "businessScope": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据、内部 RPC 接口供平台内部服务调用",
+            "keywords": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据、内部 RPC 接口供平台内部服务调用",
+            "identifiers": "app_id、main.bangumi.season-gateway、season、HTTP、gRPC、pleiades.business.gateway.season、RPC、buvid",
+            "firstCheck": "用户描述命中 番剧/OGV 内容的对外 HTTP 网关 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "main.bangumi.season-gateway",
+            "documentVersion": 1,
+            "chunkId": "c032c8361edb2f3539bf6a9dcd2080be",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.season-gateway.md",
+            "score": 0.01871952973306179
+          },
+          {
+            "rank": 3,
+            "appId": "main.bangumi.player-gateway",
+            "serviceName": "播放器网关服务",
+            "entryType": "是，属于 OGV 播放链路入口与编排服务",
+            "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+            "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+            "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+            "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+            "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+            "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+            "documentId": "main.bangumi.player-gateway",
+            "documentVersion": 7,
+            "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+            "score": 0.0071155112236738205
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "open.bangumi.view-gateway",
+          "serviceName": "视频播放详情页 BFF 网关",
+          "entryType": "是",
+          "responsibility": "负责播放详情页的展示数据聚合和多端适配，包括选集列表、EP 信息、剧集切换、剧集简介及页面展示所需的 Season、Section 等数据",
+          "businessScope": "播放详情页、选集列表、EP 列表和详情、剧集切换、剧集简介、Season/Section 数据及多端播放页展示",
+          "keywords": "播放详情页、选集、选集列表、EP、剧集切换、剧集简介、Season、Section、播放页字段缺失、分节",
+          "identifiers": "ViewSeason、expLayers",
+          "firstCheck": "播放详情页打不开或字段缺失、选集列表、EP、剧集切换、剧集简介展示异常时，先查本服务。",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "open.bangumi.view-gateway",
+          "documentVersion": 5,
+          "chunkId": "7693a6626171424d04efd8fc704efbaf",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.view-gateway.md",
+          "score": 0.056817226111888885
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-08",
+      "title": "播放页预发环境间歇性异常定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "open.bangumi.view-gateway",
+      "request": {
+        "problemDescription": "播放页在预发环境时好时坏，多刷新几次会出现页面异常",
+        "clues": []
+      },
+      "returned_top1": "open.bangumi.view-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "open.bangumi.view-gateway",
+          "score": 0.07707930356264114,
+          "service_name": "视频播放详情页 BFF 网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 2,
+          "app_id": "ogv.ogv.app-page",
+          "score": 0.013005447573959827,
+          "service_name": "频道页与内容页面聚合服务",
+          "entry_type": "部分"
+        },
+        {
+          "rank": 3,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.011164387688040733,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 399,
+      "raw_response": {
+        "query": "播放页在预发环境时好时坏，多刷新几次会出现页面异常",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "ogv.ogv.app-page",
+            "serviceName": "频道页与内容页面聚合服务",
+            "entryType": "部分",
+            "responsibility": "负责 App、Web、M 站等端的频道页和内容页面聚合，包括追番 Tab、影视 Tab、六大品类频道页及各类二级频道页",
+            "businessScope": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片频道页、二级频道页、页面模块、Feed 流和运营位",
+            "keywords": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片、二级频道页、Feed、页面模块、运营位",
+            "identifiers": "ogv.ogv.app-page、app/app/page、feed.app.apppage、PageController、PageV2Controller、PcPageController、WebPageController、app.expLayers",
+            "firstCheck": "App、Web、M 站等端的频道页、追番 Tab、影视 Tab、六大品类频道页或二级频道页出现空白、模块缺失、Feed 异常、Tab 异常时，先查本服务；",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.app-page",
+            "documentVersion": 3,
+            "chunkId": "8ad1fed8fe4b61229eb61cdd08374d30",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.app-page.md",
+            "score": 0.013005447573959827
+          },
+          {
+            "rank": 3,
+            "appId": "main.bangumi.player-gateway",
+            "serviceName": "播放器网关服务",
+            "entryType": "是，属于 OGV 播放链路入口与编排服务",
+            "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+            "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+            "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+            "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+            "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+            "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+            "documentId": "main.bangumi.player-gateway",
+            "documentVersion": 7,
+            "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+            "score": 0.011164387688040733
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "open.bangumi.view-gateway",
+          "serviceName": "视频播放详情页 BFF 网关",
+          "entryType": "是",
+          "responsibility": "负责播放详情页的展示数据聚合和多端适配，包括选集列表、EP 信息、剧集切换、剧集简介及页面展示所需的 Season、Section 等数据",
+          "businessScope": "播放详情页、选集列表、EP 列表和详情、剧集切换、剧集简介、Season/Section 数据及多端播放页展示",
+          "keywords": "播放详情页、选集、选集列表、EP、剧集切换、剧集简介、Season、Section、播放页字段缺失、分节",
+          "identifiers": "ViewSeason、expLayers",
+          "firstCheck": "播放详情页打不开或字段缺失、选集列表、EP、剧集切换、剧集简介展示异常时，先查本服务。",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "open.bangumi.view-gateway",
+          "documentVersion": 5,
+          "chunkId": "7693a6626171424d04efd8fc704efbaf",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.view-gateway.md",
+          "score": 0.07707930356264114
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-09",
+      "title": "播放页预发环境白屏定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "open.bangumi.view-gateway",
+      "request": {
+        "problemDescription": "播放页在预发环境白屏了，线上正常，是有发布吗",
+        "clues": []
+      },
+      "returned_top1": "open.bangumi.view-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "open.bangumi.view-gateway",
+          "score": 0.003438201965764165,
+          "service_name": "视频播放详情页 BFF 网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 2,
+          "app_id": "main.bangumi.season-gateway",
+          "score": 0.0028756463434547186,
+          "service_name": "番剧/OGV 内容的对外 HTTP 网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.player-service",
+          "score": 0.0008725541410967708,
+          "service_name": "播放器业务服务",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 379,
+      "raw_response": {
+        "query": "播放页在预发环境白屏了，线上正常，是有发布吗",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "main.bangumi.season-gateway",
+            "serviceName": "番剧/OGV 内容的对外 HTTP 网关",
+            "entryType": "是",
+            "responsibility": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据",
+            "businessScope": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据、内部 RPC 接口供平台内部服务调用",
+            "keywords": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据、内部 RPC 接口供平台内部服务调用",
+            "identifiers": "app_id、main.bangumi.season-gateway、season、HTTP、gRPC、pleiades.business.gateway.season、RPC、buvid",
+            "firstCheck": "用户描述命中 番剧/OGV 内容的对外 HTTP 网关 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "main.bangumi.season-gateway",
+            "documentVersion": 1,
+            "chunkId": "c032c8361edb2f3539bf6a9dcd2080be",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.season-gateway.md",
+            "score": 0.0028756463434547186
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.player-service",
+            "serviceName": "播放器业务服务",
+            "entryType": "是",
+            "responsibility": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格",
+            "businessScope": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "keywords": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "identifiers": "open.bangumi.player-service、app/player/service、pleiades.business.service.player、verifyPlay、playInfo、fightingPlay、verifyPayPlay、FastPlayQnExpService",
+            "firstCheck": "用户描述命中 播放器业务服务 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.player-service",
+            "documentVersion": 1,
+            "chunkId": "8400dbc31bd343c1892bfcbc6cbf1872",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.player-service.md",
+            "score": 0.0008725541410967708
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "open.bangumi.view-gateway",
+          "serviceName": "视频播放详情页 BFF 网关",
+          "entryType": "是",
+          "responsibility": "负责播放详情页的展示数据聚合和多端适配，包括选集列表、EP 信息、剧集切换、剧集简介及页面展示所需的 Season、Section 等数据",
+          "businessScope": "播放详情页、选集列表、EP 列表和详情、剧集切换、剧集简介、Season/Section 数据及多端播放页展示",
+          "keywords": "播放详情页、选集、选集列表、EP、剧集切换、剧集简介、Season、Section、播放页字段缺失、分节",
+          "identifiers": "ViewSeason、expLayers",
+          "firstCheck": "播放详情页打不开或字段缺失、选集列表、EP、剧集切换、剧集简介展示异常时，先查本服务。",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "open.bangumi.view-gateway",
+          "documentVersion": 5,
+          "chunkId": "7693a6626171424d04efd8fc704efbaf",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.view-gateway.md",
+          "score": 0.003438201965764165
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-10",
+      "title": "iPad HD 会员离线内容不可播放定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "用户是大会员，iPad HD 已缓存的番剧提示无权限播放",
+        "clues": []
+      },
+      "returned_top1": "open.bangumi.player-service",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "open.bangumi.player-service",
+          "score": 0.48483648896217346,
+          "service_name": "播放器业务服务",
+          "entry_type": "是"
+        },
+        {
+          "rank": 2,
+          "app_id": "playauth-service",
+          "score": 0.3663276135921478,
+          "service_name": "播放鉴权服务",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.12969443202018738,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        }
+      ],
+      "target_rank": 3,
+      "entry_service_hit_at_1": false,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 0.3333333333333333,
+      "latency_ms": 440,
+      "raw_response": {
+        "query": "用户是大会员，iPad HD 已缓存的番剧提示无权限播放",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "playauth-service",
+            "serviceName": "播放鉴权服务",
+            "entryType": "是",
+            "responsibility": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制",
+            "businessScope": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制、清晰度限制：根据用户权益确定可用、DRM 登录检查：DRM 加密视频需要用户登录",
+            "keywords": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制、清晰度限制：根据用户权益确定可用、DRM 登录检查：DRM 加密视频需要用户登录",
+            "identifiers": "app/playauth-service/、pgc/service.playauth、app/playauth-service/cmd/main.go",
+            "firstCheck": "用户描述命中 播放鉴权服务 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "playauth-service",
+            "documentVersion": 1,
+            "chunkId": "871dccf3aff65ddc31ef14f6af08e4cf",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/playauth-service.md",
+            "score": 0.3663276135921478
+          },
+          {
+            "rank": 3,
+            "appId": "main.bangumi.player-gateway",
+            "serviceName": "播放器网关服务",
+            "entryType": "是，属于 OGV 播放链路入口与编排服务",
+            "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+            "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+            "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+            "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+            "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+            "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+            "documentId": "main.bangumi.player-gateway",
+            "documentVersion": 7,
+            "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+            "score": 0.12969443202018738
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "open.bangumi.player-service",
+          "serviceName": "播放器业务服务",
+          "entryType": "是",
+          "responsibility": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格",
+          "businessScope": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+          "keywords": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+          "identifiers": "open.bangumi.player-service、app/player/service、pleiades.business.service.player、verifyPlay、playInfo、fightingPlay、verifyPayPlay、FastPlayQnExpService",
+          "firstCheck": "用户描述命中 播放器业务服务 的职责范围时，可先查本服务。",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "open.bangumi.player-service",
+          "documentVersion": 1,
+          "chunkId": "8400dbc31bd343c1892bfcbc6cbf1872",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.player-service.md",
+          "score": 0.48483648896217346
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-11",
+      "title": "iPad HD 离线缓存鉴权失败定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "iPad HD 断网后播放离线缓存失败，账号会员状态正常，提示需要开通会员",
+        "clues": []
+      },
+      "returned_top1": "main.bangumi.player-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.1090877503156662,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 2,
+          "app_id": "open.bangumi.player-service",
+          "score": 0.048333507031202316,
+          "service_name": "播放器业务服务",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "playauth-service",
+          "score": 0.04075966030359268,
+          "service_name": "播放鉴权服务",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 395,
+      "raw_response": {
+        "query": "iPad HD 断网后播放离线缓存失败，账号会员状态正常，提示需要开通会员",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "open.bangumi.player-service",
+            "serviceName": "播放器业务服务",
+            "entryType": "是",
+            "responsibility": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格",
+            "businessScope": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "keywords": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "identifiers": "open.bangumi.player-service、app/player/service、pleiades.business.service.player、verifyPlay、playInfo、fightingPlay、verifyPayPlay、FastPlayQnExpService",
+            "firstCheck": "用户描述命中 播放器业务服务 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.player-service",
+            "documentVersion": 1,
+            "chunkId": "8400dbc31bd343c1892bfcbc6cbf1872",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.player-service.md",
+            "score": 0.048333507031202316
+          },
+          {
+            "rank": 3,
+            "appId": "playauth-service",
+            "serviceName": "播放鉴权服务",
+            "entryType": "是",
+            "responsibility": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制",
+            "businessScope": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制、清晰度限制：根据用户权益确定可用、DRM 登录检查：DRM 加密视频需要用户登录",
+            "keywords": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制、清晰度限制：根据用户权益确定可用、DRM 登录检查：DRM 加密视频需要用户登录",
+            "identifiers": "app/playauth-service/、pgc/service.playauth、app/playauth-service/cmd/main.go",
+            "firstCheck": "用户描述命中 播放鉴权服务 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "playauth-service",
+            "documentVersion": 1,
+            "chunkId": "871dccf3aff65ddc31ef14f6af08e4cf",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/playauth-service.md",
+            "score": 0.04075966030359268
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "serviceName": "播放器网关服务",
+          "entryType": "是，属于 OGV 播放链路入口与编排服务",
+          "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+          "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+          "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+          "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+          "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+          "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+          "documentId": "main.bangumi.player-gateway",
+          "documentVersion": 7,
+          "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+          "score": 0.1090877503156662
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-12",
+      "title": "iPad HD 缓存番剧误判非会员定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "会员用户在 iPad HD 播放下载好的剧集时被当成非会员拦截了",
+        "clues": []
+      },
+      "returned_top1": "playauth-service",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "playauth-service",
+          "score": 0.07734566926956177,
+          "service_name": "播放鉴权服务",
+          "entry_type": "是"
+        },
+        {
+          "rank": 2,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.04446183890104294,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.player-service",
+          "score": 0.03456821292638779,
+          "service_name": "播放器业务服务",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 2,
+      "entry_service_hit_at_1": false,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 0.5,
+      "latency_ms": 470,
+      "raw_response": {
+        "query": "会员用户在 iPad HD 播放下载好的剧集时被当成非会员拦截了",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "main.bangumi.player-gateway",
+            "serviceName": "播放器网关服务",
+            "entryType": "是，属于 OGV 播放链路入口与编排服务",
+            "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+            "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+            "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+            "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+            "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+            "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+            "documentId": "main.bangumi.player-gateway",
+            "documentVersion": 7,
+            "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+            "score": 0.04446183890104294
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.player-service",
+            "serviceName": "播放器业务服务",
+            "entryType": "是",
+            "responsibility": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格",
+            "businessScope": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "keywords": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "identifiers": "open.bangumi.player-service、app/player/service、pleiades.business.service.player、verifyPlay、playInfo、fightingPlay、verifyPayPlay、FastPlayQnExpService",
+            "firstCheck": "用户描述命中 播放器业务服务 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.player-service",
+            "documentVersion": 1,
+            "chunkId": "8400dbc31bd343c1892bfcbc6cbf1872",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.player-service.md",
+            "score": 0.03456821292638779
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "playauth-service",
+          "serviceName": "播放鉴权服务",
+          "entryType": "是",
+          "responsibility": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制",
+          "businessScope": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制、清晰度限制：根据用户权益确定可用、DRM 登录检查：DRM 加密视频需要用户登录",
+          "keywords": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制、清晰度限制：根据用户权益确定可用、DRM 登录检查：DRM 加密视频需要用户登录",
+          "identifiers": "app/playauth-service/、pgc/service.playauth、app/playauth-service/cmd/main.go",
+          "firstCheck": "用户描述命中 播放鉴权服务 的职责范围时，可先查本服务。",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "playauth-service",
+          "documentVersion": 1,
+          "chunkId": "871dccf3aff65ddc31ef14f6af08e4cf",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/playauth-service.md",
+          "score": 0.07734566926956177
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-13",
+      "title": "iPad HD 离线播放会员校验异常定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "iPad HD 离线播放时会员校验不通过，同一个账号在其他设备可以正常观看",
+        "clues": []
+      },
+      "returned_top1": "playauth-service",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "playauth-service",
+          "score": 0.049840182065963745,
+          "service_name": "播放鉴权服务",
+          "entry_type": "是"
+        },
+        {
+          "rank": 2,
+          "app_id": "open.bangumi.player-service",
+          "score": 0.030653832480311394,
+          "service_name": "播放器业务服务",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.022065330296754837,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        }
+      ],
+      "target_rank": 3,
+      "entry_service_hit_at_1": false,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 0.3333333333333333,
+      "latency_ms": 415,
+      "raw_response": {
+        "query": "iPad HD 离线播放时会员校验不通过，同一个账号在其他设备可以正常观看",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "open.bangumi.player-service",
+            "serviceName": "播放器业务服务",
+            "entryType": "是",
+            "responsibility": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格",
+            "businessScope": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "keywords": "verifyPlay：综合 Season 信息、会员状态、付费票券、地域限制、DRM 等校验用户是否有权播放指定番剧、playInfo：聚合 season/episode/视频流/付费配置等信息，返回完整播放信息、fightingPlay：抢先看场景、verifyPayPlay：付费限免场景校验，判断是否符合免费播放资格、内置 A/B 实验、多音轨支持、视频质量过滤、通过 Databus 发布风险事件，关联风控系统",
+            "identifiers": "open.bangumi.player-service、app/player/service、pleiades.business.service.player、verifyPlay、playInfo、fightingPlay、verifyPayPlay、FastPlayQnExpService",
+            "firstCheck": "用户描述命中 播放器业务服务 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.player-service",
+            "documentVersion": 1,
+            "chunkId": "8400dbc31bd343c1892bfcbc6cbf1872",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.player-service.md",
+            "score": 0.030653832480311394
+          },
+          {
+            "rank": 3,
+            "appId": "main.bangumi.player-gateway",
+            "serviceName": "播放器网关服务",
+            "entryType": "是，属于 OGV 播放链路入口与编排服务",
+            "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+            "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+            "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+            "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+            "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+            "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+            "documentId": "main.bangumi.player-gateway",
+            "documentVersion": 7,
+            "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+            "score": 0.022065330296754837
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "playauth-service",
+          "serviceName": "播放鉴权服务",
+          "entryType": "是",
+          "responsibility": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制",
+          "businessScope": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制、清晰度限制：根据用户权益确定可用、DRM 登录检查：DRM 加密视频需要用户登录",
+          "keywords": "平台鉴权：当前平台是否支持播放、地区限制：根据用户 IP 地区，检查剧集、付费限制：用户是否已购买、VIP 风控：超级大会员设备数量限制、清晰度限制：根据用户权益确定可用、DRM 登录检查：DRM 加密视频需要用户登录",
+          "identifiers": "app/playauth-service/、pgc/service.playauth、app/playauth-service/cmd/main.go",
+          "firstCheck": "用户描述命中 播放鉴权服务 的职责范围时，可先查本服务。",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "playauth-service",
+          "documentVersion": 1,
+          "chunkId": "871dccf3aff65ddc31ef14f6af08e4cf",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/playauth-service.md",
+          "score": 0.049840182065963745
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-14",
+      "title": "已领取观影券播放时不可用定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "账号里能看到已领取的观影券，但进入付费播放页没有用券入口",
+        "clues": []
+      },
+      "returned_top1": "main.bangumi.player-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.5712829232215881,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 2,
+          "app_id": "ogv.ogv.ogv-coupon-manager",
+          "score": 0.30102038383483887,
+          "service_name": "优惠券管理后台服务。面向内部运营人员",
+          "entry_type": "否"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.pay-gateway",
+          "score": 0.09853982925415039,
+          "service_name": "OGV 支付网关",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 470,
+      "raw_response": {
+        "query": "账号里能看到已领取的观影券，但进入付费播放页没有用券入口",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "ogv.ogv.ogv-coupon-manager",
+            "serviceName": "优惠券管理后台服务。面向内部运营人员",
+            "entryType": "否",
+            "responsibility": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包",
+            "businessScope": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包、兑换码管理：为批次生成并下载兑换券码，支持批次绑定/黑名单关系",
+            "keywords": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包、兑换码管理：为批次生成并下载兑换券码，支持批次绑定/黑名单关系",
+            "identifiers": "app_id、HTTP、gRPC",
+            "firstCheck": "用户描述命中本服务职责范围时，优先先查本服务确认请求和下游证据。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.ogv-coupon-manager",
+            "documentVersion": 1,
+            "chunkId": "63687b51421d80675ae5288ce84d226b",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.ogv-coupon-manager.md",
+            "score": 0.30102038383483887
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.pay-gateway",
+            "serviceName": "OGV 支付网关",
+            "entryType": "是",
+            "responsibility": "番剧/电影/OTT 单季、超前点播、付费包等多场景下单与查单 HTTP 接口、承载优惠券领取、状态查询、兑换码兑换等 B 币券业务、SKU 商品化下单流程，支持 App 端与 Web 端、承包下单、查单及赞助榜单接口",
+            "businessScope": "番剧/电影/OTT 单季、超前点播、付费包等多场景下单与查单 HTTP 接口、承载优惠券领取、状态查询、兑换码兑换等 B 币券业务、SKU 商品化下单流程，支持 App 端与 Web 端、承包下单、查单及赞助榜单接口、内部观影券商品化下单及 OTT 首页下单",
+            "keywords": "番剧/电影/OTT 单季、超前点播、付费包等多场景下单与查单 HTTP 接口、承载优惠券领取、状态查询、兑换码兑换等 B 币券业务、SKU 商品化下单流程，支持 App 端与 Web 端、承包下单、查单及赞助榜单接口、内部观影券商品化下单及 OTT 首页下单",
+            "identifiers": "app_id、HTTP、gRPC",
+            "firstCheck": "用户描述命中 OGV 支付网关 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.pay-gateway",
+            "documentVersion": 1,
+            "chunkId": "b47e69979048e8af2028383fb78177d3",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.pay-gateway.md",
+            "score": 0.09853982925415039
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "serviceName": "播放器网关服务",
+          "entryType": "是，属于 OGV 播放链路入口与编排服务",
+          "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+          "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+          "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+          "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+          "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+          "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+          "documentId": "main.bangumi.player-gateway",
+          "documentVersion": 7,
+          "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+          "score": 0.5712829232215881
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-15",
+      "title": "观影券使用按钮缺失定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "用户的观影券还在有效期内，播放对应内容时只展示购买按钮，没有使用观影券按钮",
+        "clues": []
+      },
+      "returned_top1": "main.bangumi.player-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.7405202984809875,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 2,
+          "app_id": "ogv.ogv.ogv-coupon-manager",
+          "score": 0.10354528576135635,
+          "service_name": "优惠券管理后台服务。面向内部运营人员",
+          "entry_type": "否"
+        },
+        {
+          "rank": 3,
+          "app_id": "ogv.ogv.ogv-coupon-service",
+          "score": 0.025516360998153687,
+          "service_name": "优惠券核心服务。以 gRPC 对外暴露 CouponPlatform 服务，提供优惠券的领取、使用、查询、核销、状态更新等全套核心能力",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 510,
+      "raw_response": {
+        "query": "用户的观影券还在有效期内，播放对应内容时只展示购买按钮，没有使用观影券按钮",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "ogv.ogv.ogv-coupon-manager",
+            "serviceName": "优惠券管理后台服务。面向内部运营人员",
+            "entryType": "否",
+            "responsibility": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包",
+            "businessScope": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包、兑换码管理：为批次生成并下载兑换券码，支持批次绑定/黑名单关系",
+            "keywords": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包、兑换码管理：为批次生成并下载兑换券码，支持批次绑定/黑名单关系",
+            "identifiers": "app_id、HTTP、gRPC",
+            "firstCheck": "用户描述命中本服务职责范围时，优先先查本服务确认请求和下游证据。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.ogv-coupon-manager",
+            "documentVersion": 1,
+            "chunkId": "1d6e5d9a51f419cb9f96d408aec6f6bc",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.ogv-coupon-manager.md",
+            "score": 0.10354528576135635
+          },
+          {
+            "rank": 3,
+            "appId": "ogv.ogv.ogv-coupon-service",
+            "serviceName": "优惠券核心服务。以 gRPC 对外暴露 CouponPlatform 服务，提供优惠券的领取、使用、查询、核销、状态更新等全套核心能力",
+            "entryType": "是",
+            "responsibility": "优惠券领取：处理用户单张领取和批量领取请求，校验领取规则，更新库存并记录、优惠券使用与核销：提供 couponSimpleUse、couponUsing、cancelMultiCoupons等完整的使用生命周期接口、优惠券查询：支持我、批次与绑定规则管理：提供批次规则查询、批次统计、批次列表查询、批次绑定关系更新等接口，供管理侧调用",
+            "businessScope": "优惠券领取：处理用户单张领取和批量领取请求，校验领取规则，更新库存并记录、优惠券使用与核销：提供 couponSimpleUse、couponUsing、cancelMultiCoupons等完整的使用生命周期接口、优惠券查询：支持我、批次与绑定规则管理：提供批次规则查询、批次统计、批次列表查询、批次绑定关系更新等接口，供管理侧调用、领取资格预校验：checkReceive 和 checkReceiveAndSimpleUse 提供领取资格校验，用于前端展示和下单前校验",
+            "keywords": "优惠券领取：处理用户单张领取和批量领取请求，校验领取规则，更新库存并记录、优惠券使用与核销：提供 couponSimpleUse、couponUsing、cancelMultiCoupons等完整的使用生命周期接口、优惠券查询：支持我、批次与绑定规则管理：提供批次规则查询、批次统计、批次列表查询、批次绑定关系更新等接口，供管理侧调用、领取资格预校验：checkReceive 和 checkReceiveAndSimpleUse 提供领取资格校验，用于前端展示和下单前校验",
+            "identifiers": "couponByTokens",
+            "firstCheck": "用户描述命中 优惠券核心服务。以 gRPC 对外暴露 CouponPlatform 服务，提供优惠券的领取、使用、查询、核销、状态更新等全套核心能力 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.ogv-coupon-service",
+            "documentVersion": 1,
+            "chunkId": "2009f69c27b81ea0fb0dc14e4caf3502",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.ogv-coupon-service.md",
+            "score": 0.025516360998153687
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "serviceName": "播放器网关服务",
+          "entryType": "是，属于 OGV 播放链路入口与编排服务",
+          "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+          "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+          "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+          "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+          "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+          "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+          "documentId": "main.bangumi.player-gateway",
+          "documentVersion": 7,
+          "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+          "score": 0.7405202984809875
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-16",
+      "title": "观影券领取后未出现用券入口定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "mid=7821 刚领取观影券，重新进入播放页后仍然找不到用券入口，下午3点左右有请求",
+        "clues": []
+      },
+      "returned_top1": "main.bangumi.player-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.7465759515762329,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 2,
+          "app_id": "ogv.ogv.ogv-coupon-manager",
+          "score": 0.14511260390281677,
+          "service_name": "优惠券管理后台服务。面向内部运营人员",
+          "entry_type": "否"
+        },
+        {
+          "rank": 3,
+          "app_id": "ogv.ogv.ogv-coupon-service",
+          "score": 0.0677822008728981,
+          "service_name": "优惠券核心服务。以 gRPC 对外暴露 CouponPlatform 服务，提供优惠券的领取、使用、查询、核销、状态更新等全套核心能力",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 516,
+      "raw_response": {
+        "query": "mid=7821 刚领取观影券，重新进入播放页后仍然找不到用券入口，下午3点左右有请求",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "ogv.ogv.ogv-coupon-manager",
+            "serviceName": "优惠券管理后台服务。面向内部运营人员",
+            "entryType": "否",
+            "responsibility": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包",
+            "businessScope": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包、兑换码管理：为批次生成并下载兑换券码，支持批次绑定/黑名单关系",
+            "keywords": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包、兑换码管理：为批次生成并下载兑换券码，支持批次绑定/黑名单关系",
+            "identifiers": "app_id、HTTP、gRPC",
+            "firstCheck": "用户描述命中本服务职责范围时，优先先查本服务确认请求和下游证据。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.ogv-coupon-manager",
+            "documentVersion": 1,
+            "chunkId": "1d6e5d9a51f419cb9f96d408aec6f6bc",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.ogv-coupon-manager.md",
+            "score": 0.14511260390281677
+          },
+          {
+            "rank": 3,
+            "appId": "ogv.ogv.ogv-coupon-service",
+            "serviceName": "优惠券核心服务。以 gRPC 对外暴露 CouponPlatform 服务，提供优惠券的领取、使用、查询、核销、状态更新等全套核心能力",
+            "entryType": "是",
+            "responsibility": "优惠券领取：处理用户单张领取和批量领取请求，校验领取规则，更新库存并记录、优惠券使用与核销：提供 couponSimpleUse、couponUsing、cancelMultiCoupons等完整的使用生命周期接口、优惠券查询：支持我、批次与绑定规则管理：提供批次规则查询、批次统计、批次列表查询、批次绑定关系更新等接口，供管理侧调用",
+            "businessScope": "优惠券领取：处理用户单张领取和批量领取请求，校验领取规则，更新库存并记录、优惠券使用与核销：提供 couponSimpleUse、couponUsing、cancelMultiCoupons等完整的使用生命周期接口、优惠券查询：支持我、批次与绑定规则管理：提供批次规则查询、批次统计、批次列表查询、批次绑定关系更新等接口，供管理侧调用、领取资格预校验：checkReceive 和 checkReceiveAndSimpleUse 提供领取资格校验，用于前端展示和下单前校验",
+            "keywords": "优惠券领取：处理用户单张领取和批量领取请求，校验领取规则，更新库存并记录、优惠券使用与核销：提供 couponSimpleUse、couponUsing、cancelMultiCoupons等完整的使用生命周期接口、优惠券查询：支持我、批次与绑定规则管理：提供批次规则查询、批次统计、批次列表查询、批次绑定关系更新等接口，供管理侧调用、领取资格预校验：checkReceive 和 checkReceiveAndSimpleUse 提供领取资格校验，用于前端展示和下单前校验",
+            "identifiers": "couponByTokens",
+            "firstCheck": "用户描述命中 优惠券核心服务。以 gRPC 对外暴露 CouponPlatform 服务，提供优惠券的领取、使用、查询、核销、状态更新等全套核心能力 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.ogv-coupon-service",
+            "documentVersion": 1,
+            "chunkId": "2009f69c27b81ea0fb0dc14e4caf3502",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.ogv-coupon-service.md",
+            "score": 0.0677822008728981
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "serviceName": "播放器网关服务",
+          "entryType": "是，属于 OGV 播放链路入口与编排服务",
+          "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+          "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+          "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+          "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+          "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+          "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+          "documentId": "main.bangumi.player-gateway",
+          "documentVersion": 7,
+          "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+          "score": 0.7465759515762329
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-17",
+      "title": "指定剧集观影券入口未展示定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "观影券已经到账，也适用于当前剧集，但起播不了，也没有展示用券选项",
+        "clues": []
+      },
+      "returned_top1": "main.bangumi.player-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.8648420572280884,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 2,
+          "app_id": "ogv.ogv.ogv-coupon-manager",
+          "score": 0.06647875905036926,
+          "service_name": "优惠券管理后台服务。面向内部运营人员",
+          "entry_type": "否"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.pay-gateway",
+          "score": 0.02663622424006462,
+          "service_name": "OGV 支付网关",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 431,
+      "raw_response": {
+        "query": "观影券已经到账，也适用于当前剧集，但起播不了，也没有展示用券选项",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "ogv.ogv.ogv-coupon-manager",
+            "serviceName": "优惠券管理后台服务。面向内部运营人员",
+            "entryType": "否",
+            "responsibility": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包",
+            "businessScope": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包、兑换码管理：为批次生成并下载兑换券码，支持批次绑定/黑名单关系",
+            "keywords": "批次生命周期管理：创建/更新优惠券批次，配置发放规则和使用规则，支持审核/撤销审核、发放冻结/使用冻结、追加券数量等操作、优惠券发放：支持单次发放、定时任务发放、文件批量发放三种方式创建发券 Job、户优惠券管理：分页查询用户持有、观影券商品管理：增删改查观影券商品，支持商品复制，集成活动道具包、兑换码管理：为批次生成并下载兑换券码，支持批次绑定/黑名单关系",
+            "identifiers": "app_id、HTTP、gRPC",
+            "firstCheck": "用户描述命中本服务职责范围时，优先先查本服务确认请求和下游证据。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.ogv-coupon-manager",
+            "documentVersion": 1,
+            "chunkId": "1d6e5d9a51f419cb9f96d408aec6f6bc",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.ogv-coupon-manager.md",
+            "score": 0.06647875905036926
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.pay-gateway",
+            "serviceName": "OGV 支付网关",
+            "entryType": "是",
+            "responsibility": "番剧/电影/OTT 单季、超前点播、付费包等多场景下单与查单 HTTP 接口、承载优惠券领取、状态查询、兑换码兑换等 B 币券业务、SKU 商品化下单流程，支持 App 端与 Web 端、承包下单、查单及赞助榜单接口",
+            "businessScope": "番剧/电影/OTT 单季、超前点播、付费包等多场景下单与查单 HTTP 接口、承载优惠券领取、状态查询、兑换码兑换等 B 币券业务、SKU 商品化下单流程，支持 App 端与 Web 端、承包下单、查单及赞助榜单接口、内部观影券商品化下单及 OTT 首页下单",
+            "keywords": "番剧/电影/OTT 单季、超前点播、付费包等多场景下单与查单 HTTP 接口、承载优惠券领取、状态查询、兑换码兑换等 B 币券业务、SKU 商品化下单流程，支持 App 端与 Web 端、承包下单、查单及赞助榜单接口、内部观影券商品化下单及 OTT 首页下单",
+            "identifiers": "app_id、HTTP、gRPC",
+            "firstCheck": "用户描述命中 OGV 支付网关 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.pay-gateway",
+            "documentVersion": 1,
+            "chunkId": "b47e69979048e8af2028383fb78177d3",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.pay-gateway.md",
+            "score": 0.02663622424006462
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "serviceName": "播放器网关服务",
+          "entryType": "是，属于 OGV 播放链路入口与编排服务",
+          "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+          "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+          "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+          "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+          "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+          "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+          "documentId": "main.bangumi.player-gateway",
+          "documentVersion": 7,
+          "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+          "score": 0.8648420572280884
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-18",
+      "title": "频道页推荐流偶发无内容定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "ogv.ogv.app-page",
+      "request": {
+        "problemDescription": "预发频道页的猜你喜欢模块偶尔一条内容都没有，刷新后有时能恢复",
+        "clues": []
+      },
+      "returned_top1": "ogv.ogv.app-page",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "ogv.ogv.app-page",
+          "score": 0.07366558164358139,
+          "service_name": "频道页与内容页面聚合服务",
+          "entry_type": "部分"
+        },
+        {
+          "rank": 2,
+          "app_id": "open.bangumi.operation-service",
+          "score": 0.010230016894638538,
+          "service_name": "运营模块内容配置 Service",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.web-gateway",
+          "score": 0.0035986907314509153,
+          "service_name": "Web 端番剧网关",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 394,
+      "raw_response": {
+        "query": "预发频道页的猜你喜欢模块偶尔一条内容都没有，刷新后有时能恢复",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "open.bangumi.operation-service",
+            "serviceName": "运营模块内容配置 Service",
+            "entryType": "是",
+            "responsibility": "运营位/模块管理：维护运营位、运营模块和运营页的配置数据，支持版本控制和分类缓存清理、模块动态化：管理模块 ID 与前端 VO 卡片类型的映射关系及数据源配置，通过 gRPC供网关侧实时查询、活动与字典服务：维护 Season 级活动信息及各类字典/白名单数据，通过 gRPC 向社区服务和下游网关暴露、Databus 发布：向 PgcOperationCTR-T 发布运营位点击率数据，向 Channel-T 发布频道变更事件",
+            "businessScope": "运营位/模块管理：维护运营位、运营模块和运营页的配置数据，支持版本控制和分类缓存清理、模块动态化：管理模块 ID 与前端 VO 卡片类型的映射关系及数据源配置，通过 gRPC供网关侧实时查询、活动与字典服务：维护 Season 级活动信息及各类字典/白名单数据，通过 gRPC 向社区服务和下游网关暴露、Databus 发布：向 PgcOperationCTR-T 发布运营位点击率数据，向 Channel-T 发布频道变更事件、缓存管理：通过 CacheNotifyController 接收 Binlog 回调，精准清理运营位/模块/自定义规则的本地缓存",
+            "keywords": "运营位/模块管理：维护运营位、运营模块和运营页的配置数据，支持版本控制和分类缓存清理、模块动态化：管理模块 ID 与前端 VO 卡片类型的映射关系及数据源配置，通过 gRPC供网关侧实时查询、活动与字典服务：维护 Season 级活动信息及各类字典/白名单数据，通过 gRPC 向社区服务和下游网关暴露、Databus 发布：向 PgcOperationCTR-T 发布运营位点击率数据，向 Channel-T 发布频道变更事件、缓存管理：通过 CacheNotifyController 接收 Binlog 回调，精准清理运营位/模块/自定义规则的本地缓存",
+            "identifiers": "toperationmodule、ModuleDynamicGrpc、CacheNotifyController",
+            "firstCheck": "用户描述命中 运营模块内容配置 Service 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.operation-service",
+            "documentVersion": 1,
+            "chunkId": "fc591261ae7581d263273ba1941c0cf0",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.operation-service.md",
+            "score": 0.010230016894638538
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.web-gateway",
+            "serviceName": "Web 端番剧网关",
+            "entryType": "是",
+            "responsibility": "为 Web 前端提供番剧追番全流程接口：追番状态查询、添加/删除、批量操作、追番列表、影院追番等、Season 核心数据，提供分区、卡片信息、数据统计、补充信息、预售状态等端点、Web 端时间表接口，支持多种类型、多时间跨度及 V2 协议，并暴露在线数据、Web 端排行榜、推荐、综艺频道页面数据",
+            "businessScope": "为 Web 前端提供番剧追番全流程接口：追番状态查询、添加/删除、批量操作、追番列表、影院追番等、Season 核心数据，提供分区、卡片信息、数据统计、补充信息、预售状态等端点、Web 端时间表接口，支持多种类型、多时间跨度及 V2 协议，并暴露在线数据、Web 端排行榜、推荐、综艺频道页面数据、通过 gRPC 服务端向内部服务提供\"番剧热门\"数据、集成 A/B 实验、TaiShan KV 存储、OGV Session 数据串联、i18n 国际化能力",
+            "keywords": "为 Web 前端提供番剧追番全流程接口：追番状态查询、添加/删除、批量操作、追番列表、影院追番等、Season 核心数据，提供分区、卡片信息、数据统计、补充信息、预售状态等端点、Web 端时间表接口，支持多种类型、多时间跨度及 V2 协议，并暴露在线数据、Web 端排行榜、推荐、综艺频道页面数据、通过 gRPC 服务端向内部服务提供\"番剧热门\"数据、集成 A/B 实验、TaiShan KV 存储、OGV Session 数据串联、i18n 国际化能力",
+            "identifiers": "app_id、HTTP、gRPC、Season、WebGatewayRpcController",
+            "firstCheck": "用户描述命中 Web 端番剧网关 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.web-gateway",
+            "documentVersion": 1,
+            "chunkId": "4e249b6343d64eb6729e3c63c9f052e6",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.web-gateway.md",
+            "score": 0.0035986907314509153
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "ogv.ogv.app-page",
+          "serviceName": "频道页与内容页面聚合服务",
+          "entryType": "部分",
+          "responsibility": "负责 App、Web、M 站等端的频道页和内容页面聚合，包括追番 Tab、影视 Tab、六大品类频道页及各类二级频道页",
+          "businessScope": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片频道页、二级频道页、页面模块、Feed 流和运营位",
+          "keywords": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片、二级频道页、Feed、页面模块、运营位",
+          "identifiers": "ogv.ogv.app-page、app/app/page、feed.app.apppage、PageController、PageV2Controller、PcPageController、WebPageController、app.expLayers",
+          "firstCheck": "App、Web、M 站等端的频道页、追番 Tab、影视 Tab、六大品类频道页或二级频道页出现空白、模块缺失、Feed 异常、Tab 异常时，先查本服务；",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "ogv.ogv.app-page",
+          "documentVersion": 3,
+          "chunkId": "8ad1fed8fe4b61229eb61cdd08374d30",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.app-page.md",
+          "score": 0.07366558164358139
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-19",
+      "title": "频道页猜你喜欢模块白屏定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "ogv.ogv.app-page",
+      "request": {
+        "problemDescription": "频道页其他模块正常，只有猜你喜欢区域白屏，预发最近经常复现",
+        "clues": []
+      },
+      "returned_top1": "ogv.ogv.app-page",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "ogv.ogv.app-page",
+          "score": 0.07428435236215591,
+          "service_name": "频道页与内容页面聚合服务",
+          "entry_type": "部分"
+        },
+        {
+          "rank": 2,
+          "app_id": "main.bangumi.app-gateway",
+          "score": 0.011906435713171959,
+          "service_name": "App 主网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.operation-service",
+          "score": 0.010226086713373661,
+          "service_name": "运营模块内容配置 Service",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 391,
+      "raw_response": {
+        "query": "频道页其他模块正常，只有猜你喜欢区域白屏，预发最近经常复现",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "main.bangumi.app-gateway",
+            "serviceName": "App 主网关",
+            "entryType": "是",
+            "responsibility": "app端时间表，app端追番、追剧的接口。以前APP非常旧的版本是app-gateway，但目前几乎为零的流量，因此几乎可以忽略",
+            "businessScope": "时间表：提供番剧/国创更新的时间表，支持按类型、过滤条件、前后时间窗口查询，匿名可访问、追番/关注动态",
+            "keywords": "首页聚合：聚合番剧/电影/纪录片等频道首页各模块数据，通过 PageController 和 PageV2Controller 分版本返回给端侧、时间轴：提供番剧/国创更新时间轴，支持按类型、过滤条件、前后时间窗口查询，匿名可访问、追番/关注动态：DynamicController 提供动态页、户个性化功能：RecentWatchController 提供最近观看记录、活动入口：EventController 聚合 OGV 相关活动资源，供端侧活动页使用",
+            "identifiers": "PageController、PageV2Controller",
+            "firstCheck": "用户描述命中 App 主网关 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "main.bangumi.app-gateway",
+            "documentVersion": 2,
+            "chunkId": "806079ba657f2ae80214132d8aca5b4d",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.app-gateway.md",
+            "score": 0.011906435713171959
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.operation-service",
+            "serviceName": "运营模块内容配置 Service",
+            "entryType": "是",
+            "responsibility": "运营位/模块管理：维护运营位、运营模块和运营页的配置数据，支持版本控制和分类缓存清理、模块动态化：管理模块 ID 与前端 VO 卡片类型的映射关系及数据源配置，通过 gRPC供网关侧实时查询、活动与字典服务：维护 Season 级活动信息及各类字典/白名单数据，通过 gRPC 向社区服务和下游网关暴露、Databus 发布：向 PgcOperationCTR-T 发布运营位点击率数据，向 Channel-T 发布频道变更事件",
+            "businessScope": "运营位/模块管理：维护运营位、运营模块和运营页的配置数据，支持版本控制和分类缓存清理、模块动态化：管理模块 ID 与前端 VO 卡片类型的映射关系及数据源配置，通过 gRPC供网关侧实时查询、活动与字典服务：维护 Season 级活动信息及各类字典/白名单数据，通过 gRPC 向社区服务和下游网关暴露、Databus 发布：向 PgcOperationCTR-T 发布运营位点击率数据，向 Channel-T 发布频道变更事件、缓存管理：通过 CacheNotifyController 接收 Binlog 回调，精准清理运营位/模块/自定义规则的本地缓存",
+            "keywords": "运营位/模块管理：维护运营位、运营模块和运营页的配置数据，支持版本控制和分类缓存清理、模块动态化：管理模块 ID 与前端 VO 卡片类型的映射关系及数据源配置，通过 gRPC供网关侧实时查询、活动与字典服务：维护 Season 级活动信息及各类字典/白名单数据，通过 gRPC 向社区服务和下游网关暴露、Databus 发布：向 PgcOperationCTR-T 发布运营位点击率数据，向 Channel-T 发布频道变更事件、缓存管理：通过 CacheNotifyController 接收 Binlog 回调，精准清理运营位/模块/自定义规则的本地缓存",
+            "identifiers": "toperationmodule、ModuleDynamicGrpc、CacheNotifyController",
+            "firstCheck": "用户描述命中 运营模块内容配置 Service 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.operation-service",
+            "documentVersion": 1,
+            "chunkId": "fc591261ae7581d263273ba1941c0cf0",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.operation-service.md",
+            "score": 0.010226086713373661
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "ogv.ogv.app-page",
+          "serviceName": "频道页与内容页面聚合服务",
+          "entryType": "部分",
+          "responsibility": "负责 App、Web、M 站等端的频道页和内容页面聚合，包括追番 Tab、影视 Tab、六大品类频道页及各类二级频道页",
+          "businessScope": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片频道页、二级频道页、页面模块、Feed 流和运营位",
+          "keywords": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片、二级频道页、Feed、页面模块、运营位",
+          "identifiers": "ogv.ogv.app-page、app/app/page、feed.app.apppage、PageController、PageV2Controller、PcPageController、WebPageController、app.expLayers",
+          "firstCheck": "App、Web、M 站等端的频道页、追番 Tab、影视 Tab、六大品类频道页或二级频道页出现空白、模块缺失、Feed 异常、Tab 异常时，先查本服务；",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "ogv.ogv.app-page",
+          "documentVersion": 3,
+          "chunkId": "8ad1fed8fe4b61229eb61cdd08374d30",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.app-page.md",
+          "score": 0.07428435236215591
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-20",
+      "title": "频道页猜你喜欢列表加载为空定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "ogv.ogv.app-page",
+      "request": {
+        "problemDescription": "预发环境进入频道页后猜你喜欢列表为空，没有报错提示，过一会儿重进又有数据",
+        "clues": []
+      },
+      "returned_top1": "ogv.ogv.app-page",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "ogv.ogv.app-page",
+          "score": 0.04414672404527664,
+          "service_name": "频道页与内容页面聚合服务",
+          "entry_type": "部分"
+        },
+        {
+          "rank": 2,
+          "app_id": "open.bangumi.web-gateway",
+          "score": 0.0092011708766222,
+          "service_name": "Web 端番剧网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "main.bangumi.season-service",
+          "score": 0.005367291159927845,
+          "service_name": "番剧/OGV 核心数据服务，同时暴露 HTTP REST 接口和 gRPC 接口，提供 Season、Episode、Rank、Playlist、Index 等核心业务数据的读写与缓存管理能力",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 419,
+      "raw_response": {
+        "query": "预发环境进入频道页后猜你喜欢列表为空，没有报错提示，过一会儿重进又有数据",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "open.bangumi.web-gateway",
+            "serviceName": "Web 端番剧网关",
+            "entryType": "是",
+            "responsibility": "为 Web 前端提供番剧追番全流程接口：追番状态查询、添加/删除、批量操作、追番列表、影院追番等、Season 核心数据，提供分区、卡片信息、数据统计、补充信息、预售状态等端点、Web 端时间表接口，支持多种类型、多时间跨度及 V2 协议，并暴露在线数据、Web 端排行榜、推荐、综艺频道页面数据",
+            "businessScope": "为 Web 前端提供番剧追番全流程接口：追番状态查询、添加/删除、批量操作、追番列表、影院追番等、Season 核心数据，提供分区、卡片信息、数据统计、补充信息、预售状态等端点、Web 端时间表接口，支持多种类型、多时间跨度及 V2 协议，并暴露在线数据、Web 端排行榜、推荐、综艺频道页面数据、通过 gRPC 服务端向内部服务提供\"番剧热门\"数据、集成 A/B 实验、TaiShan KV 存储、OGV Session 数据串联、i18n 国际化能力",
+            "keywords": "为 Web 前端提供番剧追番全流程接口：追番状态查询、添加/删除、批量操作、追番列表、影院追番等、Season 核心数据，提供分区、卡片信息、数据统计、补充信息、预售状态等端点、Web 端时间表接口，支持多种类型、多时间跨度及 V2 协议，并暴露在线数据、Web 端排行榜、推荐、综艺频道页面数据、通过 gRPC 服务端向内部服务提供\"番剧热门\"数据、集成 A/B 实验、TaiShan KV 存储、OGV Session 数据串联、i18n 国际化能力",
+            "identifiers": "app_id、HTTP、gRPC、Season、WebGatewayRpcController",
+            "firstCheck": "用户描述命中 Web 端番剧网关 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.web-gateway",
+            "documentVersion": 1,
+            "chunkId": "4e249b6343d64eb6729e3c63c9f052e6",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.web-gateway.md",
+            "score": 0.0092011708766222
+          },
+          {
+            "rank": 3,
+            "appId": "main.bangumi.season-service",
+            "serviceName": "番剧/OGV 核心数据服务，同时暴露 HTTP REST 接口和 gRPC 接口，提供 Season、Episode、Rank、Playlist、Index 等核心业务数据的读写与缓存管理能力",
+            "entryType": "是",
+            "responsibility": "Season / Episode / Playlist / Rank / Index 等核心业务数据的 gRPC 查询接口、HTTP REST 接口供内部管理系统与特殊场景调用、多级缓存，提供缓存刷新与预热 REST 接口、承载活动数据",
+            "businessScope": "Season / Episode / Playlist / Rank / Index 等核心业务数据的 gRPC 查询接口、HTTP REST 接口供内部管理系统与特殊场景调用、多级缓存，提供缓存刷新与预热 REST 接口、承载活动数据、开启 BBR 限流策略保障稳定性",
+            "keywords": "Season / Episode / Playlist / Rank / Index 等核心业务数据的 gRPC 查询接口、HTTP REST 接口供内部管理系统与特殊场景调用、多级缓存，提供缓存刷新与预热 REST 接口、承载活动数据、开启 BBR 限流策略保障稳定性",
+            "identifiers": "app_id、main.bangumi.season-service、season、HTTP、gRPC、pleiades.business.service.season、Season、Episode",
+            "firstCheck": "用户描述命中 番剧/OGV 核心数据服务，同时暴露 HTTP REST 接口和 gRPC 接口，提供 Season、Episode、Rank、Playlist、Index 等核心业务数据的读写与缓存管理能力 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "main.bangumi.season-service",
+            "documentVersion": 1,
+            "chunkId": "9e8e187b9914ce2e2f4bd7a369ee5337",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.season-service.md",
+            "score": 0.005367291159927845
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "ogv.ogv.app-page",
+          "serviceName": "频道页与内容页面聚合服务",
+          "entryType": "部分",
+          "responsibility": "负责 App、Web、M 站等端的频道页和内容页面聚合，包括追番 Tab、影视 Tab、六大品类频道页及各类二级频道页",
+          "businessScope": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片频道页、二级频道页、页面模块、Feed 流和运营位",
+          "keywords": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片、二级频道页、Feed、页面模块、运营位",
+          "identifiers": "ogv.ogv.app-page、app/app/page、feed.app.apppage、PageController、PageV2Controller、PcPageController、WebPageController、app.expLayers",
+          "firstCheck": "App、Web、M 站等端的频道页、追番 Tab、影视 Tab、六大品类频道页或二级频道页出现空白、模块缺失、Feed 异常、Tab 异常时，先查本服务；",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "ogv.ogv.app-page",
+          "documentVersion": 3,
+          "chunkId": "8ad1fed8fe4b61229eb61cdd08374d30",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.app-page.md",
+          "score": 0.04414672404527664
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-21",
+      "title": "频道页推荐内容间歇性消失定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "ogv.ogv.app-page",
+      "request": {
+        "problemDescription": "猜你喜欢 feed 流在预发歇性消失，今天出现的次数明显增多",
+        "clues": []
+      },
+      "returned_top1": "open.bangumi.review-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "open.bangumi.review-gateway",
+          "score": 0.004778155591338873,
+          "service_name": "OGV 评论/评分网关，同时暴露 HTTP 接口和少量 gRPC 接口，面向客户端提供番剧/电影点评、社区 IP 内容聚合、榜单、用户追番/想看、收藏夹、哔看度导出等功能",
+          "entry_type": "是"
+        },
+        {
+          "rank": 2,
+          "app_id": "ogv.ogv.app-page",
+          "score": 0.004721050150692463,
+          "service_name": "频道页与内容页面聚合服务",
+          "entry_type": "部分"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.dynamic-service",
+          "score": 0.001070233527570963,
+          "service_name": "动态内容服务",
+          "entry_type": "否"
+        }
+      ],
+      "target_rank": 2,
+      "entry_service_hit_at_1": false,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 0.5,
+      "latency_ms": 412,
+      "raw_response": {
+        "query": "猜你喜欢 feed 流在预发歇性消失，今天出现的次数明显增多",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "ogv.ogv.app-page",
+            "serviceName": "频道页与内容页面聚合服务",
+            "entryType": "部分",
+            "responsibility": "负责 App、Web、M 站等端的频道页和内容页面聚合，包括追番 Tab、影视 Tab、六大品类频道页及各类二级频道页",
+            "businessScope": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片频道页、二级频道页、页面模块、Feed 流和运营位",
+            "keywords": "频道页、追番 Tab、影视 Tab、番剧、国创、电影、电视剧、综艺、纪录片、二级频道页、Feed、页面模块、运营位",
+            "identifiers": "ogv.ogv.app-page、app/app/page、feed.app.apppage、PageController、PageV2Controller、PcPageController、WebPageController、app.expLayers",
+            "firstCheck": "App、Web、M 站等端的频道页、追番 Tab、影视 Tab、六大品类频道页或二级频道页出现空白、模块缺失、Feed 异常、Tab 异常时，先查本服务；",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.app-page",
+            "documentVersion": 3,
+            "chunkId": "8ad1fed8fe4b61229eb61cdd08374d30",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.app-page.md",
+            "score": 0.004721050150692463
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.dynamic-service",
+            "serviceName": "动态内容服务",
+            "entryType": "否",
+            "responsibility": "PGC 动态卡片批量查询接口，供动态 Feed 服务按 epid/aid 拉取内容详情、处理追番提醒相关、作为 gRPC Server 向下游暴露追番卡片查询、追番操作、按 AID 查询剧集信息、追番 Widget等能力、season-service、media-service、video-vod-playurlpgcbatch、location-service 等多个下游 RPC，整合剧集基础信息与播放地址后组装动态卡片数据",
+            "businessScope": "PGC 动态卡片批量查询接口，供动态 Feed 服务按 epid/aid 拉取内容详情、处理追番提醒相关、作为 gRPC Server 向下游暴露追番卡片查询、追番操作、按 AID 查询剧集信息、追番 Widget等能力、season-service、media-service、video-vod-playurlpgcbatch、location-service 等多个下游 RPC，整合剧集基础信息与播放地址后组装动态卡片数据、入 A/B 实验和天马卡片样式实验，支持动态卡片样式灰度",
+            "keywords": "PGC 动态卡片批量查询接口，供动态 Feed 服务按 epid/aid 拉取内容详情、处理追番提醒相关、作为 gRPC Server 向下游暴露追番卡片查询、追番操作、按 AID 查询剧集信息、追番 Widget等能力、season-service、media-service、video-vod-playurlpgcbatch、location-service 等多个下游 RPC，整合剧集基础信息与播放地址后组装动态卡片数据、入 A/B 实验和天马卡片样式实验，支持动态卡片样式灰度",
+            "identifiers": "app_id、HTTP、gRPC、ID、ep_ids、aids、ep_id、aid",
+            "firstCheck": "用户描述命中本服务职责范围时，优先先查本服务确认请求和下游证据。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.dynamic-service",
+            "documentVersion": 1,
+            "chunkId": "02f7fb542e0da67fc83efb53f4f14ba3",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.dynamic-service.md",
+            "score": 0.001070233527570963
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "open.bangumi.review-gateway",
+          "serviceName": "OGV 评论/评分网关，同时暴露 HTTP 接口和少量 gRPC 接口，面向客户端提供番剧/电影点评、社区 IP 内容聚合、榜单、用户追番/想看、收藏夹、哔看度导出等功能",
+          "entryType": "是",
+          "responsibility": "综合点评 Feed 流及评论标签查询，聚合来自 pgc.service.review 的数据、电影社区榜单及春节榜单、星粉榜查询接口、IP 社区 C 端服务",
+          "businessScope": "综合点评 Feed 流及评论标签查询，聚合来自 pgc.service.review 的数据、电影社区榜单及春节榜单、星粉榜查询接口、IP 社区 C 端服务、哔看度点评发布、列表获取及运营后台 CSV 导出能力",
+          "keywords": "综合点评 Feed 流及评论标签查询，聚合来自 pgc.service.review 的数据、电影社区榜单及春节榜单、星粉榜查询接口、IP 社区 C 端服务、哔看度点评发布、列表获取及运营后台 CSV 导出能力",
+          "identifiers": "app_id、HTTP、gRPC",
+          "firstCheck": "用户描述命中 OGV 评论/评分网关，同时暴露 HTTP 接口和少量 gRPC 接口，面向客户端提供番剧/电影点评、社区 IP 内容聚合、榜单、用户追番/想看、收藏夹、哔看度导出等功能 的职责范围时，可先查本服务。",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "open.bangumi.review-gateway",
+          "documentVersion": 1,
+          "chunkId": "f3cb13152034288aad11956340a374ef",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.review-gateway.md",
+          "score": 0.004778155591338873
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-22",
+      "title": "榜单进入播放页集数跳转错误定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "用户没有观看记录，从榜单点进播放页后却直接播放第2集，没有从0起播",
+        "clues": []
+      },
+      "returned_top1": "main.bangumi.player-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.0861523225903511,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 2,
+          "app_id": "open.bangumi.view-gateway",
+          "score": 0.027396811172366142,
+          "service_name": "视频播放详情页 BFF 网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.bangumi-history-job",
+          "score": 0.022935764864087105,
+          "service_name": "番剧历史进度批处理 Job",
+          "entry_type": "部分"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 416,
+      "raw_response": {
+        "query": "用户没有观看记录，从榜单点进播放页后却直接播放第2集，没有从0起播",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "open.bangumi.view-gateway",
+            "serviceName": "视频播放详情页 BFF 网关",
+            "entryType": "是",
+            "responsibility": "负责播放详情页的展示数据聚合和多端适配，包括选集列表、EP 信息、剧集切换、剧集简介及页面展示所需的 Season、Section 等数据",
+            "businessScope": "播放详情页、选集列表、EP 列表和详情、剧集切换、剧集简介、Season/Section 数据及多端播放页展示",
+            "keywords": "播放详情页、选集、选集列表、EP、剧集切换、剧集简介、Season、Section、播放页字段缺失、分节",
+            "identifiers": "ViewSeason、expLayers",
+            "firstCheck": "播放详情页打不开或字段缺失、选集列表、EP、剧集切换、剧集简介展示异常时，先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.view-gateway",
+            "documentVersion": 5,
+            "chunkId": "7693a6626171424d04efd8fc704efbaf",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.view-gateway.md",
+            "score": 0.027396811172366142
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.bangumi-history-job",
+            "serviceName": "番剧历史进度批处理 Job",
+            "entryType": "部分",
+            "responsibility": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入",
+            "businessScope": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入、Memcache 缓存，加速进度、/test/ HTTP 接口，用于验证 TaiShan 写入、读取和扫描功能",
+            "keywords": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入、Memcache 缓存，加速进度、/test/ HTTP 接口，用于验证 TaiShan 写入、读取和扫描功能",
+            "identifiers": "MergePlayPro-T、FilterSeasonTask、ProgressMemcacheKeys",
+            "firstCheck": "用户描述命中 番剧历史进度批处理 Job 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.bangumi-history-job",
+            "documentVersion": 3,
+            "chunkId": "3bb2982ada4be6c08e64eb9adaded555",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.bangumi-history-job.md",
+            "score": 0.022935764864087105
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "serviceName": "播放器网关服务",
+          "entryType": "是，属于 OGV 播放链路入口与编排服务",
+          "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+          "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+          "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+          "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+          "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+          "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+          "documentId": "main.bangumi.player-gateway",
+          "documentVersion": 7,
+          "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+          "score": 0.0861523225903511
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-23",
+      "title": "榜单零进度起播集数异常定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "榜单显示观看进度为0，点击播放后起播集数却是第二集",
+        "clues": []
+      },
+      "returned_top1": "main.bangumi.player-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.1033354103565216,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 2,
+          "app_id": "open.bangumi.bangumi-history-job",
+          "score": 0.023159414529800415,
+          "service_name": "番剧历史进度批处理 Job",
+          "entry_type": "部分"
+        },
+        {
+          "rank": 3,
+          "app_id": "open.bangumi.progress-service",
+          "score": 0.021874018013477325,
+          "service_name": "播放进度服务",
+          "entry_type": "否"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 420,
+      "raw_response": {
+        "query": "榜单显示观看进度为0，点击播放后起播集数却是第二集",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "open.bangumi.bangumi-history-job",
+            "serviceName": "番剧历史进度批处理 Job",
+            "entryType": "部分",
+            "responsibility": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入",
+            "businessScope": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入、Memcache 缓存，加速进度、/test/ HTTP 接口，用于验证 TaiShan 写入、读取和扫描功能",
+            "keywords": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入、Memcache 缓存，加速进度、/test/ HTTP 接口，用于验证 TaiShan 写入、读取和扫描功能",
+            "identifiers": "MergePlayPro-T、FilterSeasonTask、ProgressMemcacheKeys",
+            "firstCheck": "用户描述命中 番剧历史进度批处理 Job 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.bangumi-history-job",
+            "documentVersion": 3,
+            "chunkId": "3bb2982ada4be6c08e64eb9adaded555",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.bangumi-history-job.md",
+            "score": 0.023159414529800415
+          },
+          {
+            "rank": 3,
+            "appId": "open.bangumi.progress-service",
+            "serviceName": "播放进度服务",
+            "entryType": "否",
+            "responsibility": "通过 gRPC 提供按 mid 或 buvid 查询多 season 播放进度、最近观看列表、进度档案、进度数据持久化至 Taishan KV 存储、最近观看记录存储于独立 Redis Cluster，使用 Redisson 做分布式锁、通过内部 REST 接口供内部服务 HTTP 调用",
+            "businessScope": "通过 gRPC 提供按 mid 或 buvid 查询多 season 播放进度、最近观看列表、进度档案、进度数据持久化至 Taishan KV 存储、最近观看记录存储于独立 Redis Cluster，使用 Redisson 做分布式锁、通过内部 REST 接口供内部服务 HTTP 调用、定期任务从 season.service 同步可用 season 白名单，过滤进度数据",
+            "keywords": "通过 gRPC 提供按 mid 或 buvid 查询多 season 播放进度、最近观看列表、进度档案、进度数据持久化至 Taishan KV 存储、最近观看记录存储于独立 Redis Cluster，使用 Redisson 做分布式锁、通过内部 REST 接口供内部服务 HTTP 调用、定期任务从 season.service 同步可用 season 白名单，过滤进度数据",
+            "identifiers": "discoverygrpcport=9001、byMid、profileByMid、/pgc/internal/progress/by-mid、FilterSeasonTask",
+            "firstCheck": "用户描述命中本服务职责范围时，优先先查本服务确认请求和下游证据。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.progress-service",
+            "documentVersion": 3,
+            "chunkId": "603e832c3bc7a15ee9e7451d4498bb37",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.progress-service.md",
+            "score": 0.021874018013477325
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "serviceName": "播放器网关服务",
+          "entryType": "是，属于 OGV 播放链路入口与编排服务",
+          "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+          "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+          "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+          "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+          "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+          "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+          "documentId": "main.bangumi.player-gateway",
+          "documentVersion": 7,
+          "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+          "score": 0.1033354103565216
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-24",
+      "title": "首次观看从第二集起播定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "第一次看这部番剧，观看进度也是0，但从榜单跳转后不是从0起播",
+        "clues": []
+      },
+      "returned_top1": "open.bangumi.bangumi-history-job",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "open.bangumi.bangumi-history-job",
+          "score": 0.12116044014692307,
+          "service_name": "番剧历史进度批处理 Job",
+          "entry_type": "部分"
+        },
+        {
+          "rank": 2,
+          "app_id": "open.bangumi.crawler",
+          "score": 0.024620849639177322,
+          "service_name": "番剧内容爬虫服务",
+          "entry_type": "否"
+        },
+        {
+          "rank": 3,
+          "app_id": "main.bangumi.season-gateway",
+          "score": 0.019933393225073814,
+          "service_name": "番剧/OGV 内容的对外 HTTP 网关",
+          "entry_type": "是"
+        }
+      ],
+      "target_rank": null,
+      "entry_service_hit_at_1": false,
+      "entry_service_recall_at_k": false,
+      "entry_service_mrr_at_k": 0.0,
+      "latency_ms": 442,
+      "raw_response": {
+        "query": "第一次看这部番剧，观看进度也是0，但从榜单跳转后不是从0起播",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "open.bangumi.crawler",
+            "serviceName": "番剧内容爬虫服务",
+            "entryType": "否",
+            "responsibility": "电影简介爬取：通过猫眼搜索 API 精确匹配电影标题，提取电影详情页、剧集分集信息爬取：从百度百科 /item/{title} 页面提取 dramaSerialList 剧集列表，解析各集标题与简介，按顺序与 DB 中分集记录匹配并写入、多义词处理：百度百科存在同名词条时，枚举所有多义词 href 并递归搜索匹配动画类型词条、年份一致性校验：从百度百科提取\"出品时间\"/\"播放期间\"/\"首播时间\"与 DB 中 releasedate 比对，不一致时写入\"年份信息比对失败\"标记",
+            "businessScope": "电影简介爬取：通过猫眼搜索 API 精确匹配电影标题，提取电影详情页、剧集分集信息爬取：从百度百科 /item/{title} 页面提取 dramaSerialList 剧集列表，解析各集标题与简介，按顺序与 DB 中分集记录匹配并写入、多义词处理：百度百科存在同名词条时，枚举所有多义词 href 并递归搜索匹配动画类型词条、年份一致性校验：从百度百科提取\"出品时间\"/\"播放期间\"/\"首播时间\"与 DB 中 releasedate 比对，不一致时写入\"年份信息比对失败\"标记、全量/单类型执行：接口支持 type=2 仅运行电影爬虫，不传或 type<=0 则全量爬取所有番剧类型",
+            "keywords": "电影简介爬取：通过猫眼搜索 API 精确匹配电影标题，提取电影详情页、剧集分集信息爬取：从百度百科 /item/{title} 页面提取 dramaSerialList 剧集列表，解析各集标题与简介，按顺序与 DB 中分集记录匹配并写入、多义词处理：百度百科存在同名词条时，枚举所有多义词 href 并递归搜索匹配动画类型词条、年份一致性校验：从百度百科提取\"出品时间\"/\"播放期间\"/\"首播时间\"与 DB 中 releasedate 比对，不一致时写入\"年份信息比对失败\"标记、全量/单类型执行：接口支持 type=2 仅运行电影爬虫，不传或 type<=0 则全量爬取所有番剧类型",
+            "identifiers": "app_id、HTTP、gRPC、baike.baidu.com",
+            "firstCheck": "用户描述命中本服务职责范围时，优先先查本服务确认请求和下游证据。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.crawler",
+            "documentVersion": 1,
+            "chunkId": "6c62d187d50ad65ae3e016a8d188a29d",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.crawler.md",
+            "score": 0.024620849639177322
+          },
+          {
+            "rank": 3,
+            "appId": "main.bangumi.season-gateway",
+            "serviceName": "番剧/OGV 内容的对外 HTTP 网关",
+            "entryType": "是",
+            "responsibility": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据",
+            "businessScope": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据、内部 RPC 接口供平台内部服务调用",
+            "keywords": "来自 App/Web/小程序、处理番剧详情、分集、播放器、推荐、排行、搜索等 C 端核心场景、实验层逻辑，按 buvid/mid 分流到不同推荐策略、对接广告服务，在播放页、相关推荐等场景注入广告数据、内部 RPC 接口供平台内部服务调用",
+            "identifiers": "app_id、main.bangumi.season-gateway、season、HTTP、gRPC、pleiades.business.gateway.season、RPC、buvid",
+            "firstCheck": "用户描述命中 番剧/OGV 内容的对外 HTTP 网关 的职责范围时，可先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "main.bangumi.season-gateway",
+            "documentVersion": 1,
+            "chunkId": "c032c8361edb2f3539bf6a9dcd2080be",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.season-gateway.md",
+            "score": 0.019933393225073814
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "open.bangumi.bangumi-history-job",
+          "serviceName": "番剧历史进度批处理 Job",
+          "entryType": "部分",
+          "responsibility": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入",
+          "businessScope": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入、Memcache 缓存，加速进度、/test/ HTTP 接口，用于验证 TaiShan 写入、读取和扫描功能",
+          "keywords": "消费 Databus 播放历史 Topic，将用户番剧观看进度解析并异步批量写入 TaiShan KV 存储、通过 FilterSeasonTask 调用 rank-service gRPC 获取热播榜 Season 列表，过滤非目标内容，减少无效写入、通过 FilterService 按 SeasonType过滤历史记录，确保只处理指定类型内容、使用 Redisson实现分布式锁，保障并发场景下进度写入、Memcache 缓存，加速进度、/test/ HTTP 接口，用于验证 TaiShan 写入、读取和扫描功能",
+          "identifiers": "MergePlayPro-T、FilterSeasonTask、ProgressMemcacheKeys",
+          "firstCheck": "用户描述命中 番剧历史进度批处理 Job 的职责范围时，可先查本服务。",
+          "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+          "documentId": "open.bangumi.bangumi-history-job",
+          "documentVersion": 3,
+          "chunkId": "bb47056bd8a75d1b3209e773628c46c8",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.bangumi-history-job.md",
+          "score": 0.12116044014692307
+        }
+      },
+      "error": null
+    },
+    {
+      "case_id": "ENTRY-SERVICE-DEV-25",
+      "title": "榜单跳转未按观看进度起播定位入口",
+      "split": "development",
+      "execution_status": "completed",
+      "target_entry_service": "main.bangumi.player-gateway",
+      "request": {
+        "problemDescription": "榜单上明明显示尚未观看，进入播放页却跳过首集从下一集开始播了",
+        "clues": []
+      },
+      "returned_top1": "main.bangumi.player-gateway",
+      "returned_candidates": [
+        {
+          "rank": 1,
+          "app_id": "main.bangumi.player-gateway",
+          "score": 0.09940765798091888,
+          "service_name": "播放器网关服务",
+          "entry_type": "是，属于 OGV 播放链路入口与编排服务"
+        },
+        {
+          "rank": 2,
+          "app_id": "open.bangumi.view-gateway",
+          "score": 0.09399864822626114,
+          "service_name": "视频播放详情页 BFF 网关",
+          "entry_type": "是"
+        },
+        {
+          "rank": 3,
+          "app_id": "ogv.ogv.media-servant",
+          "score": 0.045530084520578384,
+          "service_name": "媒资增强服务",
+          "entry_type": "否"
+        }
+      ],
+      "target_rank": 1,
+      "entry_service_hit_at_1": true,
+      "entry_service_recall_at_k": true,
+      "entry_service_mrr_at_k": 1.0,
+      "latency_ms": 414,
+      "raw_response": {
+        "query": "榜单上明明显示尚未观看，进入播放页却跳过首集从下一集开始播了",
+        "knowledgeBaseId": "service-description",
+        "fallbackServices": [
+          {
+            "rank": 2,
+            "appId": "open.bangumi.view-gateway",
+            "serviceName": "视频播放详情页 BFF 网关",
+            "entryType": "是",
+            "responsibility": "负责播放详情页的展示数据聚合和多端适配，包括选集列表、EP 信息、剧集切换、剧集简介及页面展示所需的 Season、Section 等数据",
+            "businessScope": "播放详情页、选集列表、EP 列表和详情、剧集切换、剧集简介、Season/Section 数据及多端播放页展示",
+            "keywords": "播放详情页、选集、选集列表、EP、剧集切换、剧集简介、Season、Section、播放页字段缺失、分节",
+            "identifiers": "ViewSeason、expLayers",
+            "firstCheck": "播放详情页打不开或字段缺失、选集列表、EP、剧集切换、剧集简介展示异常时，先查本服务。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "open.bangumi.view-gateway",
+            "documentVersion": 5,
+            "chunkId": "7693a6626171424d04efd8fc704efbaf",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/open.bangumi.view-gateway.md",
+            "score": 0.09399864822626114
+          },
+          {
+            "rank": 3,
+            "appId": "ogv.ogv.media-servant",
+            "serviceName": "媒资增强服务",
+            "entryType": "否",
+            "responsibility": "媒资基础信息、榜单数据，包括榜单创建/更新/删除、榜单条目及权重管理、榜单推荐媒资管理、集成猫眼电影数据，提供猫眼数据查询、媒资/稿件黑名单管理、媒资统计信息更新及推送屏蔽、媒资与外部平台",
+            "businessScope": "媒资基础信息、榜单数据，包括榜单创建/更新/删除、榜单条目及权重管理、榜单推荐媒资管理、集成猫眼电影数据，提供猫眼数据查询、媒资/稿件黑名单管理、媒资统计信息更新及推送屏蔽、媒资与外部平台、消费 Databus 消息，并向下游发布榜单事件",
+            "keywords": "媒资基础信息、榜单数据，包括榜单创建/更新/删除、榜单条目及权重管理、榜单推荐媒资管理、集成猫眼电影数据，提供猫眼数据查询、媒资/稿件黑名单管理、媒资统计信息更新及推送屏蔽、媒资与外部平台、消费 Databus 消息，并向下游发布榜单事件",
+            "identifiers": "app_id、season、HTTP、gRPC、discovery_grpc_port",
+            "firstCheck": "用户描述命中本服务职责范围时，优先先查本服务确认请求和下游证据。",
+            "routingRule": "先在本服务确认请求、接口版本、下游调用与最终响应，再按证据转向具体下游或数据所有方。",
+            "documentId": "ogv.ogv.media-servant",
+            "documentVersion": 1,
+            "chunkId": "6e50bd0d9ab6bdfae822652116c0498d",
+            "source": "app/rag-service/src/main/resources/docs/服务说明文档/ogv.ogv.media-servant.md",
+            "score": 0.045530084520578384
+          }
+        ],
+        "recommendedService": {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "serviceName": "播放器网关服务",
+          "entryType": "是，属于 OGV 播放链路入口与编排服务",
+          "responsibility": "负责播放请求入口与编排，包括起播、点播、续播、剧集定位、播放地址、清晰度列表、缓存、下载，以及播放相关权益和阻断控制",
+          "businessScope": "播放请求、起播与续播、点播、播放地址、清晰度列表、付费墙、阻断墙、会员购买按钮、观影券用券按钮",
+          "keywords": "起播、点播、续播、播放地址、清晰度列表、付费墙、阻断墙、会员购买、观影券用券、无法播放、下载、缓存",
+          "identifiers": "mid、buvid、epid、cid、aid、seasonid",
+          "firstCheck": "无法播放、起播集数不对、续播不正确、播放失败、清晰度列表异常、付费墙或阻断墙异常、会员购买按钮、下载、缓存、或观影券用券按钮缺失时，先查本服务；",
+          "routingRule": "先确认本服务收到的播放请求、剧集定位、下游调用和最终响应；若入口编排正常，再按证据转向内容、进度、鉴权或视频流服务",
+          "documentId": "main.bangumi.player-gateway",
+          "documentVersion": 7,
+          "chunkId": "f45456c434cf5d5a4397d5ae24bc4e34",
+          "source": "app/rag-service/src/main/resources/docs/服务说明文档/main.bangumi.player-gateway.md",
+          "score": 0.09940765798091888
+        }
+      },
+      "error": null
+    }
+  ],
+  "measurement_note": "直接比较 rag-service 真实接口返回的候选与隐藏 Ground Truth，不代表完整 Agent 的工具决策能力。"
+}

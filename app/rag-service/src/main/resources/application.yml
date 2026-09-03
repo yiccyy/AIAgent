@@ -11,3 +11,44 @@ management:
       exposure:
         # 服务内部端点也遵循最小暴露原则，防止后续误开放敏感信息。
         include: health,info
+
+app:
+  elasticsearch:
+    # 本地开发使用 Docker 单节点，生产环境通过配置中心注入独立 RAG ES 集群地址。
+    base-url: 'http://localhost:9200'
+    index-name: rag-knowledge-chunk-v1
+    document-index-name: rag-knowledge-document-v1
+    request-timeout: 5s
+  silicon-flow:
+    # API Key 只从环境变量读取，禁止提交到仓库或写入 application.yml。
+    base-url: 'https://api.siliconflow.cn/v1'
+    api-key: sk-aykxjfdpzumcxpackrfepekvqwpnkiwkjhzcvcblwncvclvq
+    embedding-model: BAAI/bge-large-zh-v1.5
+    rerank-model: BAAI/bge-reranker-v2-m3
+    request-timeout: 15s
+    embedding-batch-size: 16
+    max-in-memory-size: 8MB
+  rag-retrieval:
+    # 目标和硬上限使用保守的 Token 估算，避免没有本地分词器时超出 BGE 上下文窗口。
+    top-k: 5
+    candidate-size: 50
+    num-candidates: 200
+    rerank-top-k: 20
+    rrf-k: 60
+    # 首轮只有关键词召回和 Query Embedding 两个独立请求，默认保留两路并行能力。
+    parallel-search-worker-count: 2
+    search-shutdown-timeout: 5s
+    target-tokens: 360
+    max-tokens: 480
+    overlap-tokens: 40
+  rag-ingestion:
+    # 正文限制在分块和 Embedding 之前执行，避免大文档占满堆内存和模型配额。
+    max-content-size: 1MB
+    max-request-body-size: 2MB
+    max-chunk-count: 10000
+  service-entry:
+    # findServiceEntry 固定检索服务说明文档，模型不需要了解内部知识库标识。
+    knowledge-base-id: service-description
+    candidate-count: 3
+    # 入口排序同时参考原始召回排名和语义精排排名，避免单一排序信号覆盖路由证据。
+    retrieval-rank-weight: 0.5

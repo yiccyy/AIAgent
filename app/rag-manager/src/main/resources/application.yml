@@ -11,3 +11,10 @@ management:
       exposure:
         # 管理端涉及知识库操作，默认仅保留健康检查和基础信息。
         include: health,info
+
+app:
+  rag-service:
+    # 浏览器只访问 rag-manager，管理端由此地址调用内部 RAG 服务。
+    base-url: http://localhost:8201
+    request-timeout: 30s
+    connect-timeout: 3s

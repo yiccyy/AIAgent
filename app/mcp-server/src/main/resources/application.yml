@@ -6,11 +6,15 @@ spring:
       server:
         name: aiagent-mcp-server
         version: 0.1.0
-        # Streamable-HTTP 是当前推荐协议，替代已经废弃的 SSE 模式。
-        protocol: STREAMABLE
+        # 使用无状态 Streamable HTTP，避免服务端在请求之间保存 MCP 会话。
+        protocol: STATELESS
+        streamable-http:
+          # 执行步骤：1、每个请求独立进入该端点；2、服务端不保存会话状态；
+          # 3、工具仅依赖当前请求参数完成执行，便于多实例负载均衡。
+          mcp-endpoint: /api/mcp
 
 server:
-  port: 8101
+  port: 8100
 
 management:
   endpoints:
@@ -18,3 +22,27 @@ management:
       exposure:
         # 空项目只暴露基础探针，其他运维端点按安全策略逐项开放。
         include: health,info
+
+app:
+  tool-publication:
+    # 配置中心初始值；后续变更由 McpToolPublicationService.refresh 动态生效。
+    exposed-groups:
+      - stable
+  rag-client:
+    # RAG 业务数据和检索逻辑归 rag-service，mcp-service 只负责工具适配。
+    base-url: http://localhost:8201
+    request-timeout: 5s
+  devops-client:
+    # 排障平台地址属于基础设施配置，修改后重启 MCP 服务生效。
+    cloud-base-url: http://cloud.bilibili.co
+    uat-cloud-base-url: http://uat-cloud.bilibili.co
+    overlord-base-url: https://overlord.bilibili.co
+    moni-base-url: http://moni.bilibili.co
+    # 发布平台接口由部署环境按实际平台合同配置，未配置时工具会明确提示缺少依赖。
+    release-history-url: ''
+    # 本地和评测默认使用与 Python 一致的 Mock 数据；生产接入平台后设置为 false。
+    mock-enabled: true
+    # Cookie 只能通过密钥或环境变量注入，禁止写入仓库。
+    cloud-cookie: ''
+    moni-cookie: ''
+    request-timeout: 30s

@@ -2,9 +2,36 @@ dependencies {
     // Agent 需要持续输出模型结果，使用 WebFlux 支撑流式响应和非阻塞工具编排。
     implementation 'org.springframework.boot:spring-boot-starter-webflux'
 
-    // 只引入模型无关的 ChatClient API，具体模型 Starter 等选定供应商后再添加。
-    implementation 'org.springframework.ai:spring-ai-client-chat'
+    // 会话完整数据保存在 MySQL，MyBatis 的阻塞访问统一由数据库任务线程池隔离。
+    implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:4.0.0'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    runtimeOnly 'com.mysql:mysql-connector-j'
 
-    // Agent 通过 MCP 调用工具；默认关闭自动连接，避免未配置服务地址时阻塞启动。
+    // Redis 只保存会话缓存、任务锁、取消通知和短期 SSE 事件。
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
+
+    // Lombok 只用于消除 DTO、构造器和日志对象中的样板代码，核心流程仍保持显式。
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+
+    // 百炼提供 OpenAI 兼容接口；复用 Spring AI 2.0 适配器，保持现有流式调用和工具调用能力。
+    implementation 'org.springframework.ai:spring-ai-client-chat'
+    implementation 'org.springframework.ai:spring-ai-starter-model-openai'
+
+    // Agent 通过 MCP 调用工具，连接延迟到收到任务请求后建立，避免外部服务影响进程启动。
     implementation 'org.springframework.ai:spring-ai-starter-mcp-client-webflux'
+
+    // 在并发提交前按照每个 MCP 工具自己的 JSON Schema 校验参数，避免无效请求占用工具线程。
+    implementation 'com.networknt:json-schema-validator:3.0.6'
+
+    // 使用 Caffeine 保存本地 MCP 工具快照，避免每个 Agent 任务重复请求工具列表。
+    implementation 'com.github.ben-manes.caffeine:caffeine'
+
+    // 使用 StepVerifier 验证模型增量、工具事件和完成事件的真实响应式顺序。
+    testImplementation 'io.projectreactor:reactor-test'
+    testImplementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter-test:4.0.0'
+    testImplementation platform('org.testcontainers:testcontainers-bom:2.0.5')
+    testImplementation 'org.testcontainers:testcontainers-mysql'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testRuntimeOnly 'com.h2database:h2'
 }

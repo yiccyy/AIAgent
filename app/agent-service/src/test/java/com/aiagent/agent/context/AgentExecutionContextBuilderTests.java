@@ -1,0 +1,145 @@
+package com.aiagent.agent.context;
+
+import com.aiagent.agent.config.properties.AppProperties.ConversationProperties;
+import com.aiagent.agent.config.properties.AppProperties.ToolCallProperties;
+import com.aiagent.agent.model.AgentExecutionContext;
+import com.aiagent.agent.common.user.UserRequestContext;
+import com.aiagent.agent.conversation.cache.ConversationCacheData;
+import com.aiagent.agent.conversation.cache.ConversationCacheMessage;
+import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
+import com.aiagent.agent.conversation.service.ConversationCacheService;
+import com.aiagent.agent.conversation.service.ConversationQueryService;
+import com.aiagent.agent.conversation.service.ConversationSummaryService;
+import com.aiagent.agent.task.entity.AgentTaskEntity;
+import com.aiagent.agent.task.model.TaskStartResult;
+import com.aiagent.agent.tool.service.ToolCallComparisonKeyGenerator;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.ai.chat.messages.MessageType;
+import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * 验证后端上下文组装只使用摘要、成功历史和当前消息。
+ */
+class AgentExecutionContextBuilderTests {
+
+    @Test
+    void shouldExcludeFailedAssistantAndAppendCurrentUserMessage() {
+        // 1、准备包含成功和失败回答的 Redis 缓存；2、组装上下文；
+        // 3、验证失败回答被排除。
+        ConversationCacheService cacheService = mock(ConversationCacheService.class);
+        ConversationQueryService queryService = mock(ConversationQueryService.class);
+        ConversationSummaryService summaryService = mock(ConversationSummaryService.class);
+        ConversationProperties conversationProperties = new ConversationProperties();
+        ToolCallProperties toolCallProperties = new ToolCallProperties();
+        ToolCallComparisonKeyGenerator comparisonKeyGenerator = new ToolCallComparisonKeyGenerator(new ObjectMapper());
+        AgentExecutionContextBuilder contextBuilder = new AgentExecutionContextBuilder(cacheService,
+            queryService, summaryService, conversationProperties, toolCallProperties,
+            comparisonKeyGenerator, new ContextTokenEstimator());
+        TaskStartResult taskStartResult = taskStartResult();
+        ConversationCacheData cacheData = new ConversationCacheData(List.of(
+            cacheMessage(1L, 1, "USER", "COMPLETED", "旧问题", true),
+            cacheMessage(2L, 2, "ASSISTANT", "COMPLETED", "旧回答", true),
+            cacheMessage(3L, 3, "USER", "COMPLETED", "失败问题", false),
+            cacheMessage(4L, 4, "ASSISTANT", "FAILED", "不完整回答", false)
+        ), 2, "更早的已确认信息摘要", 0);
+        when(cacheService.loadRecentMessages(new UserRequestContext("tenant", "user"), "conversation"))
+            .thenReturn(Mono.just(cacheData));
+
+        Mono<AgentExecutionContext> result = contextBuilder.buildContext(
+            new UserRequestContext("tenant", "user"), taskStartResult);
+
+        StepVerifier.create(result).assertNext(context -> {
+            assertThat(context.getMessages()).extracting(message -> message.getMessageType())
+                .containsExactly(MessageType.SYSTEM, MessageType.SYSTEM, MessageType.USER,
+                    MessageType.ASSISTANT, MessageType.USER);
+            assertThat(context.getMessages()).extracting(message -> message.getText())
+                .doesNotContain("失败问题", "不完整回答")
+                .endsWith("当前问题");
+        }).verifyComplete();
+    }
+
+    @Test
+    void shouldRebuildCacheWithCompletedContextMessagesOnly() {
+        ConversationCacheService cacheService = mock(ConversationCacheService.class);
+        ConversationQueryService queryService = mock(ConversationQueryService.class);
+        ConversationSummaryService summaryService = mock(ConversationSummaryService.class);
+        ConversationProperties conversationProperties = new ConversationProperties();
+        ToolCallProperties toolCallProperties = new ToolCallProperties();
+        ToolCallComparisonKeyGenerator comparisonKeyGenerator = new ToolCallComparisonKeyGenerator(new ObjectMapper());
+        AgentExecutionContextBuilder contextBuilder = new AgentExecutionContextBuilder(cacheService,
+            queryService, summaryService, conversationProperties, toolCallProperties,
+            comparisonKeyGenerator, new ContextTokenEstimator());
+        TaskStartResult taskStartResult = taskStartResult();
+        ConversationMessageEntity completedUser = databaseMessage(1, "USER", "历史问题", true, "COMPLETED");
+        ConversationMessageEntity pendingAssistant = databaseMessage(2, "ASSISTANT",
+            "未完成回答", false, "PENDING");
+        ConversationMessageEntity completedAssistant = databaseMessage(3, "ASSISTANT",
+            "历史回答", true, "COMPLETED");
+        when(cacheService.loadRecentMessages(any(UserRequestContext.class), eq("conversation")))
+            .thenReturn(Mono.just(ConversationCacheData.empty()));
+        when(queryService.listAllMessages("conversation"))
+            .thenReturn(Mono.just(List.of(completedUser, pendingAssistant, completedAssistant)));
+        when(queryService.findLatestSummary("conversation"))
+            .thenReturn(Mono.just(Optional.empty()));
+        when(cacheService.rebuildCache(any(UserRequestContext.class), eq("conversation"), anyList(), isNull(), eq(0L)))
+            .thenReturn(Mono.empty());
+
+        StepVerifier.create(contextBuilder.buildContext(new UserRequestContext("tenant", "user"), taskStartResult))
+            .expectNextCount(1).verifyComplete();
+
+        ArgumentCaptor<List<ConversationCacheMessage>> messages = ArgumentCaptor.forClass(List.class);
+        verify(cacheService).rebuildCache(any(UserRequestContext.class), eq("conversation"), messages.capture(),
+            isNull(), eq(0L));
+        assertThat(messages.getValue()).extracting(ConversationCacheMessage::content)
+            .containsExactly("历史问题", "历史回答");
+    }
+
+    /** 1、创建持久化运行；2、关联当前用户和助手消息。 */
+    private TaskStartResult taskStartResult() {
+        AgentTaskEntity task = new AgentTaskEntity();
+        task.setId("task");
+        task.setConversationId("conversation");
+        task.setTenantId("tenant");
+        task.setUserId("user");
+        task.setUserMessageId(10L);
+        task.setAssistantMessageId(11L);
+        task.setSystemPromptContent("系统约束");
+        ConversationMessageEntity user = new ConversationMessageEntity();
+        user.setId(10L);
+        user.setContent("当前问题");
+        return new TaskStartResult(task, null, user, new ConversationMessageEntity(), false);
+    }
+
+    /** 1、创建 Redis 缓存消息；2、保留上下文使用标记和状态。 */
+    private ConversationCacheMessage cacheMessage(Long id, long sequence, String role,
+        String status, String content, boolean eligible) {
+        return new ConversationCacheMessage(id, sequence, "old-task", null, role, status, content, eligible);
+    }
+
+    /** 1、构造数据库历史消息；2、保留缓存重建所需的状态字段。 */
+    private ConversationMessageEntity databaseMessage(long sequence, String role, String content,
+        boolean includedInContext, String status) {
+        ConversationMessageEntity message = new ConversationMessageEntity();
+        message.setSequenceNo(sequence);
+        message.setRole(role);
+        message.setContent(content);
+        message.setIncludedInContext(includedInContext);
+        message.setStatus(status);
+        return message;
+    }
+}

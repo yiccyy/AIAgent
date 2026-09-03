@@ -11,23 +11,102 @@ services:
   agent-service:
     image: aiagent/agent-service:0.1.0-local.1
     init: true
+    environment:
+      # 容器内不能使用 localhost 访问其他服务，必须使用 Compose 服务名和容器端口。
+      SPRING_AI_MCP_CLIENT_STREAMABLE_HTTP_CONNECTIONS_TROUBLESHOOTING_TOOLS_URL: http://mcp-server:8081
+      SPRING_AI_MCP_CLIENT_STREAMABLE_HTTP_CONNECTIONS_TROUBLESHOOTING_TOOLS_ENDPOINT: /api/mcp
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: aiagent
+      MYSQL_USER: aiagent
+      MYSQL_PASSWORD: aiagent
+      MYSQL_ROOT_PASSWORD: root-aiagent
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    ports:
+      - "127.0.0.1:13306:3306"
+    volumes:
+      - aiagent-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot-aiagent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:16379:6379"
+    volumes:
+      - aiagent-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  elasticsearch:
+    # 本地单节点只用于开发和检索链路验证，生产环境不能复用此配置。
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.4.3
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - aiagent-elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
 
   mcp-server:
     image: aiagent/mcp-server:0.1.0-local.1
     init: true
+    environment:
+      # 容器内使用 8081，和端口映射以及 Agent 容器内访问地址保持一致。
+      SERVER_PORT: 8081
+      # MCP 容器通过 Compose 服务名访问 RAG 服务，不能使用 localhost。
+      APP_RAG_CLIENT_BASE_URL: http://rag-service:8201
+    depends_on:
+      rag-service:
+        condition: service_healthy
     ports:
-      - "127.0.0.1:8101:8101"
+      - "127.0.0.1:8101:8081"
 
   rag-manager:
     image: aiagent/rag-manager:0.1.0-local.1
     init: true
+    environment:
+      # rag-manager 通过内部网络访问 rag-service，不经过宿主机回环地址。
+      APP_RAG_SERVICE_BASE_URL: http://rag-service:8201
     ports:
       - "127.0.0.1:8200:8200"
 
   rag-service:
     image: aiagent/rag-service:0.1.0-local.1
     init: true
+    environment:
+      APP_ELASTICSEARCH_BASE_URL: http://elasticsearch:9200
+      SILICON_FLOW_API_KEY: sk-aykxjfdpzumcxpackrfepekvqwpnkiwkjhzcvcblwncvclvq
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8201:8201"
+
+volumes:
+  aiagent-mysql-data:
+  aiagent-redis-data:
+  aiagent-elasticsearch-data:

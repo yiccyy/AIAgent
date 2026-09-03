@@ -1,0 +1,229 @@
+{
+    "cases": [
+        {
+            "case_id": "ENTRY-SERVICE-DEV-01",
+            "title": "播放页预发环境异常定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "播放页预发环境又挂了",
+            "target_entry_service": "open.bangumi.view-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-02",
+            "title": "iPad HD 离线缓存权限异常定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "iPad HD 离线缓存权限校验问题，是会员但是看不了",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-03",
+            "title": "观影券按钮未展示定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "有用户反馈说领取了观影券，但是播放的时候没有展示用券按钮。mid=5919，今天上午12点有请求",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-04",
+            "title": "频道页猜你喜欢空白定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "频道页猜你喜欢feed流预发环境偶尔会空白，最近变频繁了",
+            "target_entry_service": "ogv.ogv.app-page",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-05",
+            "title": "榜单跳转播放起播集数异常定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "从榜单列表显示观看进度为0，跳转进播放页为什么从第2集开始起播？",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-06",
+            "title": "播放页预发环境无法打开定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "预发环境的播放页打不开了，重试好多次还是白屏",
+            "target_entry_service": "open.bangumi.view-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-07",
+            "title": "播放页预发环境请求报错定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "刚才预发的播放页还能用，现在进入页面直接报错，帮忙看下是什么问题",
+            "target_entry_service": "open.bangumi.view-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-08",
+            "title": "播放页预发环境间歇性异常定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "播放页在预发环境时好时坏，多刷新几次会出现页面异常",
+            "target_entry_service": "open.bangumi.view-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-09",
+            "title": "播放页预发环境白屏定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "播放页在预发环境白屏了，线上正常，是有发布吗",
+            "target_entry_service": "open.bangumi.view-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-10",
+            "title": "iPad HD 会员离线内容不可播放定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "用户是大会员，iPad HD 已缓存的番剧提示无权限播放",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-11",
+            "title": "iPad HD 离线缓存鉴权失败定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "iPad HD 断网后播放离线缓存失败，账号会员状态正常，提示需要开通会员",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-12",
+            "title": "iPad HD 缓存番剧误判非会员定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "会员用户在 iPad HD 播放下载好的剧集时被当成非会员拦截了",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-13",
+            "title": "iPad HD 离线播放会员校验异常定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "iPad HD 离线播放时会员校验不通过，同一个账号在其他设备可以正常观看",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-14",
+            "title": "已领取观影券播放时不可用定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "账号里能看到已领取的观影券，但进入付费播放页没有用券入口",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-15",
+            "title": "观影券使用按钮缺失定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "用户的观影券还在有效期内，播放对应内容时只展示购买按钮，没有使用观影券按钮",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-16",
+            "title": "观影券领取后未出现用券入口定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "mid=7821 刚领取观影券，重新进入播放页后仍然找不到用券入口，下午3点左右有请求",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-17",
+            "title": "指定剧集观影券入口未展示定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "观影券已经到账，也适用于当前剧集，但起播不了，也没有展示用券选项",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-18",
+            "title": "频道页推荐流偶发无内容定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "预发频道页的猜你喜欢模块偶尔一条内容都没有，刷新后有时能恢复",
+            "target_entry_service": "ogv.ogv.app-page",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-19",
+            "title": "频道页猜你喜欢模块白屏定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "频道页其他模块正常，只有猜你喜欢区域白屏，预发最近经常复现",
+            "target_entry_service": "ogv.ogv.app-page",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-20",
+            "title": "频道页猜你喜欢列表加载为空定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "预发环境进入频道页后猜你喜欢列表为空，没有报错提示，过一会儿重进又有数据",
+            "target_entry_service": "ogv.ogv.app-page",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-21",
+            "title": "频道页推荐内容间歇性消失定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "猜你喜欢 feed 流在预发歇性消失，今天出现的次数明显增多",
+            "target_entry_service": "ogv.ogv.app-page",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-22",
+            "title": "榜单进入播放页集数跳转错误定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "用户没有观看记录，从榜单点进播放页后却直接播放第2集，没有从0起播",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-23",
+            "title": "榜单零进度起播集数异常定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "榜单显示观看进度为0，点击播放后起播集数却是第二集",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-24",
+            "title": "首次观看从第二集起播定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "第一次看这部番剧，观看进度也是0，但从榜单跳转后不是从0起播",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        },
+        {
+            "case_id": "ENTRY-SERVICE-DEV-25",
+            "title": "榜单跳转未按观看进度起播定位入口",
+            "split": "development",
+            "mode": "PROBLEM",
+            "user_input": "榜单上明明显示尚未观看，进入播放页却跳过首集从下一集开始播了",
+            "target_entry_service": "main.bangumi.player-gateway",
+            "ground_truth_source": "用户收集并指定"
+        }
+    ]
+}

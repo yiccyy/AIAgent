@@ -1,7 +1,19 @@
 package com.aiagent.mcp;
 
+import com.aiagent.mcp.tool.service.McpToolPublicationService;
+import com.aiagent.mcp.tool.service.McpToolSchemaHashService;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.modelcontextprotocol.server.McpStatelessServerFeatures;
+import io.modelcontextprotocol.spec.McpSchema;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 验证 MCP 模块能够独立装配 Spring 上下文。
@@ -9,8 +21,89 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest
 class McpServerApplicationTests {
 
+    @Autowired
+    private McpToolSchemaHashService schemaHashService;
+    @Autowired
+    private McpToolPublicationService publicationService;
+    @Autowired
+    private ObjectMapper objectMapper;
+
     @Test
     void contextLoads() {
-        // 上下文成功启动即表示最小模块配置有效。
+        // 1、启动完整上下文；2、初始化显式工具列表；
+        // 3、验证工具定义和 stable 发布结果一致。
+        assertThat(schemaHashService.snapshot()).containsKeys(
+            "rag.search_knowledge", "findServiceEntry", "mcp_service_echo",
+            "getCurrentTime", "calculateTimeRange");
+        assertThat(publicationService.initialSpecifications())
+            .extracting(specification -> specification.tool().name())
+            .contains("getCurrentTime", "calculateTimeRange");
+    }
+
+    @Test
+    void shouldExposePythonMockToolSetThroughStreamableMcp() {
+        // 1、读取 Streamable MCP 注册列表；2、核对 Python 工具名；
+        // 3、确保迁移没有遗漏业务能力。
+        Set<String> toolNames = publicationService.initialSpecifications().stream()
+            .map(specification -> specification.tool().name()).collect(java.util.stream.Collectors.toSet());
+
+        assertThat(toolNames).containsExactlyInAnyOrder(
+            "rag.search_knowledge", "findServiceEntry", "mcp_service_echo", "getCurrentTime", "calculateTimeRange",
+            "query_log", "query_trace_id_by_condition", "query_app_list_by_tracelog", "query_log_list_by_tracelog",
+            "query_navigator_rate_limit_rules", "query_redis_cluster_by_app_id", "query_redis_value_by_redis_key",
+            "query_moni", "query_moni_http", "query_service_release_history", "query_paladin_config");
+    }
+
+    @Test
+    void shouldGenerateInputSchemaFromToolRequestTypes() throws Exception {
+        // 1、读取统一工厂生成的 Schema；2、检查字段约束；
+        // 3、确保类型化请求没有丢失工具协议边界。
+        JsonNode ragSchema = schemaOf("rag.search_knowledge");
+        JsonNode timeRangeSchema = schemaOf("calculateTimeRange");
+        JsonNode logSchema = schemaOf("query_log");
+        JsonNode moniSchema = schemaOf("query_moni");
+
+        assertThat(ragSchema.at("/properties/query/maxLength").asInt()).isEqualTo(2000);
+        assertThat(ragSchema.at("/properties/topK/maximum").asInt()).isEqualTo(3);
+        assertThat(ragSchema.at("/required").toString()).contains("query", "knowledgeBaseId")
+            .doesNotContain("topK");
+        assertThat(ragSchema.at("/additionalProperties").asBoolean()).isFalse();
+        assertThat(timeRangeSchema.at("/properties/lookbackMinutes/maximum").asInt()).isEqualTo(10_080);
+        assertThat(timeRangeSchema.at("/properties/endTime/format").asText()).isEqualTo("date-time");
+        assertThat(logSchema.at("/properties/app_id").isObject()).isTrue();
+        assertThat(logSchema.at("/properties/from_time").isObject()).isTrue();
+        assertThat(logSchema.at("/required").toString()).contains("query", "app_id", "from_time", "to_time")
+            .doesNotContain("page_size");
+        assertThat(moniSchema.at("/required").toString()).contains("start_time", "end_time", "app_id")
+            .doesNotContain("groupBy", "code", "cluster");
+    }
+
+    @Test
+    void shouldConvertArgumentsAndExecuteToolThroughSpecification() {
+        // 1、使用生成的 Schema 哈希组装 MCP 请求；2、由工厂转换类型化参数；
+        // 3、验证工具经过统一执行入口后返回结构化结果。
+        String toolName = "getCurrentTime";
+        McpSchema.CallToolRequest request = McpSchema.CallToolRequest.builder().name(toolName)
+            .arguments(Map.of("timeZone", "UTC"))
+            .meta(Map.of("expectedSchemaHash", schemaHashService.snapshot().get(toolName)))
+            .build();
+
+        McpSchema.CallToolResult result = requiredSpecification(toolName).callHandler().apply(null, request);
+
+        assertThat(result.isError()).isFalse();
+        Map<?, ?> structuredContent = (Map<?, ?>) result.structuredContent();
+        assertThat(structuredContent.get("status")).isEqualTo("SUCCESS");
+        Map<?, ?> toolResult = (Map<?, ?>) structuredContent.get("result");
+        assertThat(toolResult.get("timeZone")).isEqualTo("UTC");
+    }
+
+    private JsonNode schemaOf(String toolName) throws Exception {
+        McpStatelessServerFeatures.SyncToolSpecification specification = requiredSpecification(toolName);
+        return objectMapper.readTree(objectMapper.writeValueAsString(specification.tool().inputSchema()));
+    }
+
+    private McpStatelessServerFeatures.SyncToolSpecification requiredSpecification(String toolName) {
+        return publicationService.initialSpecifications().stream()
+            .filter(item -> toolName.equals(item.tool().name())).findFirst().orElseThrow();
     }
 }

@@ -1,0 +1,141 @@
+{
+  "datasetVersion": "user-reference-confirmed-v0.1",
+  "caseFile": "docs/入口定位评估/cases-user-reference-confirmed-v0.1.jsonl",
+  "labelConfirmedAt": "2026-08-27",
+  "generatedAt": "2026-08-27T05:51:42.460Z",
+  "endpoint": "http://localhost:8201/internal/v1/rag/service-entry/search",
+  "metrics": {
+    "total": 5,
+    "top1Count": 2,
+    "top1Accuracy": 0.4,
+    "recall3Count": 4,
+    "recallAt3": 0.8,
+    "mrrAt3": 0.5666666666666667,
+    "noResultCount": 0,
+    "errorCount": 0,
+    "averageLatencyMs": 462,
+    "p95LatencyMs": 518
+  },
+  "results": [
+    {
+      "caseId": "entry-user-reference-001",
+      "expectedAppId": "main.bangumi.player-gateway",
+      "matchedRank": 1,
+      "latencyMs": 479,
+      "candidates": [
+        {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "score": 0.2470165193080902
+        },
+        {
+          "rank": 2,
+          "appId": "open.bangumi.rank-service",
+          "score": 0.006155034061521292
+        },
+        {
+          "rank": 3,
+          "appId": "open.bangumi.view-gateway",
+          "score": 0.006113134790211916
+        }
+      ],
+      "error": null
+    },
+    {
+      "caseId": "entry-user-reference-002",
+      "expectedAppId": "open.bangumi.view-gateway",
+      "matchedRank": 1,
+      "latencyMs": 497,
+      "candidates": [
+        {
+          "rank": 1,
+          "appId": "open.bangumi.view-gateway",
+          "score": 0.03230663761496544
+        },
+        {
+          "rank": 2,
+          "appId": "main.bangumi.player-gateway",
+          "score": 0.019241996109485626
+        },
+        {
+          "rank": 3,
+          "appId": "open.bangumi.player-service",
+          "score": 0.015278207138180733
+        }
+      ],
+      "error": null
+    },
+    {
+      "caseId": "entry-user-reference-003",
+      "expectedAppId": "ogv.ogv.app-page",
+      "matchedRank": 3,
+      "latencyMs": 443,
+      "candidates": [
+        {
+          "rank": 1,
+          "appId": "main.bangumi.app-gateway",
+          "score": 0.0030153163243085146
+        },
+        {
+          "rank": 2,
+          "appId": "open.bangumi.operation-service",
+          "score": 0.0016076083993539214
+        },
+        {
+          "rank": 3,
+          "appId": "ogv.ogv.app-page",
+          "score": 0.0011840510414913297
+        }
+      ],
+      "error": null
+    },
+    {
+      "caseId": "entry-user-reference-004",
+      "expectedAppId": "open.bangumi.progress-service",
+      "matchedRank": null,
+      "latencyMs": 375,
+      "candidates": [
+        {
+          "rank": 1,
+          "appId": "main.bangumi.player-gateway",
+          "score": 0.13901515305042267
+        },
+        {
+          "rank": 2,
+          "appId": "open.bangumi.bangumi-history-job",
+          "score": 0.041368499398231506
+        },
+        {
+          "rank": 3,
+          "appId": "open.bangumi.rank-service",
+          "score": 0.04099683463573456
+        }
+      ],
+      "error": null
+    },
+    {
+      "caseId": "entry-user-reference-005",
+      "expectedAppId": "main.bangumi.player-gateway",
+      "matchedRank": 2,
+      "latencyMs": 518,
+      "candidates": [
+        {
+          "rank": 1,
+          "appId": "open.bangumi.player-service",
+          "score": 0.014465965330600739
+        },
+        {
+          "rank": 2,
+          "appId": "main.bangumi.player-gateway",
+          "score": 0.010631725192070007
+        },
+        {
+          "rank": 3,
+          "appId": "playauth-service",
+          "score": 0.01060273963958025
+        }
+      ],
+      "error": null
+    }
+  ]
+}

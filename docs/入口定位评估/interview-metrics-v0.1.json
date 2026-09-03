@@ -1,0 +1,39 @@
+{
+  "version": "v0.1",
+  "generatedAt": "2026-08-27",
+  "usageBoundary": "仅表示当前20条分层离线验证结果，不代表线上总体准确率",
+  "overallEngineeringView": {
+    "total": 20,
+    "top1Count": 14,
+    "top1Accuracy": 0.7,
+    "recall3Count": 17,
+    "recallAt3": 0.85,
+    "mrrAt3": 0.7666666666666667,
+    "noResultCount": 0,
+    "errorCount": 0,
+    "averageLatencyMs": 445,
+    "p95LatencyMs": 523
+  },
+  "datasetBreakdown": [
+    {
+      "name": "角色隔离合成共识集",
+      "evidenceLevel": "C",
+      "total": 15,
+      "top1Accuracy": 0.8,
+      "recallAt3": 0.8666666666666667,
+      "averageLatencyMs": 439,
+      "p95LatencyMs": 614,
+      "source": "results-reviewed-synthetic-v0.1.json"
+    },
+    {
+      "name": "业务确认真实表达集",
+      "evidenceLevel": "B",
+      "total": 5,
+      "top1Accuracy": 0.4,
+      "recallAt3": 0.8,
+      "averageLatencyMs": 462,
+      "p95LatencyMs": 518,
+      "source": "results-user-reference-confirmed-v0.1.json"
+    }
+  ]
+}

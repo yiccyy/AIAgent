@@ -1,0 +1,103 @@
+package com.aiagent.agent.conversation.service;
+
+import com.aiagent.agent.common.exception.AgentException;
+import com.aiagent.agent.common.user.UserRequestContext;
+import com.aiagent.agent.config.database.DatabaseOperationExecutor;
+import com.aiagent.agent.conversation.api.ConversationResponse;
+import com.aiagent.agent.conversation.api.MessageResponse;
+import com.aiagent.agent.conversation.entity.ConversationEntity;
+import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
+import com.aiagent.agent.conversation.entity.ConversationSummaryEntity;
+import com.aiagent.agent.conversation.enums.ConversationStatus;
+import com.aiagent.agent.conversation.repository.ConversationMapper;
+
+import java.util.List;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import reactor.core.publisher.Mono;
+
+/**
+ * 查询会话、消息和摘要。
+ */
+@Service
+@RequiredArgsConstructor
+public class ConversationQueryService {
+
+    private final ConversationMapper conversationMapper;
+    private final DatabaseOperationExecutor databaseOperationExecutor;
+
+    /** 1、校验分页；2、按用户和状态查询；3、转换安全响应。 */
+    public Mono<List<ConversationResponse>> listConversations(UserRequestContext userContext,
+        String statusFilter, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        String status = parseStatusFilter(statusFilter);
+        return databaseOperationExecutor.execute(() -> conversationMapper.listConversations(
+                userContext.tenantId(), userContext.userId(), status, safeSize, (long) safePage * safeSize))
+            .map(items -> items.stream().map(ConversationResponse::from).toList());
+    }
+
+    /** 1、接受 active、archived、deleted 三种视图；2、拒绝未知筛选值。 */
+    private String parseStatusFilter(String statusFilter) {
+        String normalized = statusFilter == null ? "active" : statusFilter.trim().toLowerCase();
+        return switch (normalized) {
+            case "active" -> ConversationStatus.ACTIVE.name();
+            case "archived" -> ConversationStatus.ARCHIVED.name();
+            case "deleted" -> ConversationStatus.DELETED.name();
+            default -> throw AgentException.invalidRequest("status 仅支持 active、archived、deleted");
+        };
+    }
+
+    /** 1、验证会话所有权；2、分页读取完整消息；3、转换响应。 */
+    public Mono<List<MessageResponse>> listMessages(UserRequestContext userContext, String conversationId,
+        Long afterId, int limit) {
+        int safeLimit = Math.min(Math.max(limit, 1), 200);
+        return databaseOperationExecutor.execute(() -> {
+            getOwnedConversationFromDatabase(userContext, conversationId);
+            return conversationMapper.listMessages(conversationId, afterId, safeLimit);
+        }).map(items -> items.stream().map(MessageResponse::from).toList());
+    }
+
+    /** 1、读取可以进入上下文的消息；2、返回不可变列表。 */
+    public Mono<List<ConversationMessageEntity>> listContextMessages(String conversationId) {
+        return databaseOperationExecutor.execute(() -> List.copyOf(
+            conversationMapper.listContextMessages(conversationId)));
+    }
+
+    /** 1、读取完整消息历史；2、供 Redis 缓存重新生成和摘要使用。 */
+    public Mono<List<ConversationMessageEntity>> listAllMessages(String conversationId) {
+        return databaseOperationExecutor.execute(() -> List.copyOf(
+            conversationMapper.listAllMessages(conversationId)));
+    }
+
+    /** 1、限定会话读取单条消息；2、不存在时返回空结果。 */
+    public Mono<Optional<ConversationMessageEntity>> findMessage(String conversationId, Long messageId) {
+        return databaseOperationExecutor.execute(() -> Optional.ofNullable(
+            conversationMapper.findMessage(conversationId, messageId)));
+    }
+
+    /** 1、读取最新摘要；2、允许尚无摘要时返回空。 */
+    public Mono<Optional<ConversationSummaryEntity>> findLatestSummary(String conversationId) {
+        return databaseOperationExecutor.execute(() -> Optional.ofNullable(
+            conversationMapper.findLatestSummary(conversationId)));
+    }
+
+    /** 1、按当前用户读取会话；2、不存在时返回未找到。 */
+    public Mono<ConversationEntity> getOwnedConversation(UserRequestContext userContext,
+        String conversationId) {
+        return databaseOperationExecutor.execute(() ->
+            getOwnedConversationFromDatabase(userContext, conversationId));
+    }
+
+    /** 1、限定租户和用户查询；2、不暴露其他用户的数据是否存在。 */
+    private ConversationEntity getOwnedConversationFromDatabase(UserRequestContext userContext,
+        String conversationId) {
+        ConversationEntity conversation = conversationMapper.findConversation(
+            conversationId, userContext.tenantId(), userContext.userId());
+        if (conversation == null) {
+            throw AgentException.notFound("会话不存在");
+        }
+        return conversation;
+    }
+}

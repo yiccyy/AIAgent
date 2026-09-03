@@ -1,7 +1,8 @@
 dependencies {
-    // RAG 核心先采用清晰的同步服务边界，耗时任务后续可由事件或任务队列解耦。
+    // RAG 接口都是一次性 JSON 请求，使用 WebMVC 和同步调用更符合业务实际。
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 
-    // 先引入模型和向量库无关的 RAG 编排 API，具体实现选型后再增加对应 Starter。
-    implementation 'org.springframework.ai:spring-ai-rag'
+    // Lombok 只生成 DTO 访问器，字段语义和边界校验仍由代码显式表达。
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
 }

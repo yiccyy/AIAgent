@@ -1,4 +1,8 @@
 dependencies {
     // 管理端以同步配置和文档管理为主，使用 WebMVC 可以降低阻塞型数据访问的复杂度。
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+
+    // 管理端通过 RestClient 调用 rag-service，浏览器不直接访问内部检索服务。
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
 }

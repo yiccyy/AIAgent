@@ -1,14 +1,139 @@
 spring:
   application:
     name: agent-service
+  datasource:
+    url: jdbc:mysql://localhost:13306/aiagent?serverTimezone=Asia/Shanghai
+    username: aiagent
+    password: aiagent
+    hikari:
+      maximum-pool-size: 16
+      minimum-idle: 2
+  data:
+    redis:
+      host: localhost
+      port: 16379
+      password:
+      timeout: 3s
+  config:
+    # 系统提示词独立维护，主配置由配置中心统一下发。
+    import: classpath:agent-prompt.yml
   ai:
+    # 百炼使用 OpenAI 兼容协议，openai 是 Spring AI 适配器类型。
+    model:
+      chat: openai
+    openai:
+      # API Key 由配置中心下发，并且必须与 Base URL 所在地域一致。
+      api-key: 'sk-e3a48206756848f7b57ca32598e9fb3b'
+      base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+      chat:
+        model: qwen3.7-flash-2026-07-15
     mcp:
       client:
-        # 未配置 MCP 服务地址前关闭自动连接，保证 Agent 可以独立启动和发布。
-        enabled: false
+        enabled: true
+        initialized: false
+        type: SYNC
+        request-timeout: 20s
+        toolcallback:
+          enabled: true
+        # MCP 服务端采用无状态 Streamable HTTP，客户端只在首次任务需要时初始化。
+        streamable-http:
+          connections:
+            troubleshooting-tools:
+              url: http://localhost:8100
+              endpoint: /api/mcp
+
+#        sse:
+#          connections:
+#            my-mcp-server: # 连接名称，可以自定义
+#              url: "http://localhost:8081"
+#              sse-endpoint: "/mcp/sse"  # 你提供的端点路径
+
 
 server:
   port: 8000
+
+mybatis:
+  configuration:
+    map-underscore-to-camel-case: true
+
+app:
+  database-operation:
+    # Hikari 最大连接数为 16，先限制为 8 个并发 MyBatis 操作，保留连接池余量。
+    worker-count: 8
+    # 只保留两个工作波次的短时突发，避免 WebFlux 请求在实例内无界堆积。
+    queue-capacity: 16
+    # 超过 200 毫秒仍未开始的数据库任务已失去交互价值，直接失败并由上游返回服务繁忙。
+    max-queue-wait: 200ms
+    # 停机时等待在途事务完成，超时后中断剩余本地任务并释放线程池。
+    shutdown-timeout: 30s
+
+  conversation:
+    cache-retention: 7d
+    # 缓存修复超过预算时直接降级使用 MySQL，避免阻塞模型上下文构建。
+    cache-rebuild-timeout: 2s
+    deleted-conversation-retention: 30d
+    max-cached-messages: 500
+    cleanup-initial-delay: 30s
+    cleanup-interval: 24h
+    recent-message-rounds: 12
+    max-context-tokens: 24000
+  task:
+    # Agent 主循环独立运行，避免同步等待模型和工具时占用 WebFlux 事件线程。
+    worker-count: 4
+    queue-capacity: 8
+    max-queue-wait: 200ms
+    shutdown-timeout: 30s
+    event-retention: 24h
+    heartbeat-timeout: 60s
+    heartbeat-interval: 20s
+    unresponsive-check-initial-delay: 30s
+    unresponsive-check-interval: 30s
+  tool-execution:
+    # 8 核实例先限制为 8 个同步调用；压测时还要同时受 MCP 和下游容量约束。
+    worker-count: 8
+    # 只允许额外等待一个工作波次，避免交互请求在实例内形成长队列。
+    queue-capacity: 8
+    # 单个任务最多占用一半工作线程，防止一个复杂请求独占实例。
+    max-concurrency-per-task: 4
+    max-queue-wait: 200ms
+    # 大于 MCP 20 秒请求超时，为在途调用和最终状态落库预留退出时间。
+    shutdown-timeout: 30s
+
+  model-execution:
+    # 以模型供应商允许的并发配额为上限，压测时按 P95 调用时长和实例数调整。
+    worker-count: 4
+    queue-capacity: 8
+    max-queue-wait: 200ms
+    request-timeout: 30s
+    shutdown-timeout: 30s
+
+  tool-call:
+    max-calls-per-task: 12
+    max-calls-per-model-response: 4
+    max-repeated-calls: 2
+    max-attempts-per-call: 2
+    retry-interval: 300ms
+    max-result-characters: 32768
+    max-error-message-characters: 2048
+  mcp-tool-registry:
+    # 每分钟后台刷新一次，任务请求只读取本地工具快照。
+    refresh-interval-seconds: 60
+    # 多实例启动时增加随机预热延迟，避免同时请求 MCP 工具列表。
+    refresh-jitter-seconds: 10
+    # 没有本地快照时，首个任务最多等待两秒获取工具列表。
+    initial-load-timeout: 2s
+    refresh-timeout: 5s
+    # MCP 连续故障时，旧快照最多继续服务十分钟。
+    max-stale-time: 10m
+    # 工具发现独立于实际工具执行线程池，当前整批工具列表发现保留两个工作线程。
+    worker-count: 2
+    queue-capacity: 2
+    max-queue-wait: 200ms
+    shutdown-timeout: 30s
+  user-context:
+    local-default-enabled: true
+    local-tenant-id: local-tenant
+    local-user-id: local-user
 
 management:
   endpoints:
@@ -16,3 +141,8 @@ management:
       exposure:
         # Agent 服务默认只暴露基础探针，业务指标后续按运维要求逐项开放。
         include: health,info
+
+logging:
+  level:
+    # 关闭框架 MCP 原文日志，由 Agent 输出不含参数和结果的安全日志。
+    org.springframework.ai.mcp.SyncMcpToolCallback: OFF

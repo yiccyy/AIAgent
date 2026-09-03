@@ -1,0 +1,30 @@
+{
+  "batch_name": "服务入口定位首批真实收集 Case",
+  "purpose": "调用当前项目 rag-service 的真实入口检索接口，评估服务入口候选排序",
+  "status": "已确认，已完成当前项目真实接口回归",
+  "case_file": "eval/服务入口定位评测/cases.json",
+  "review_file": "eval/服务入口定位评测/业务审核清单.jsonl",
+  "selection_rule": "由用户收集真实问题并提供候选入口服务，先作为 development 验证集",
+  "case_count": 25,
+  "split": {
+    "development": 25
+  },
+  "planned_metrics": [
+    "entry_service_hit_at_1",
+    "entry_service_recall_at_k",
+    "entry_service_mrr"
+  ],
+  "latest_run_report": "eval/服务入口定位评测/reports/20260903_115614/report.json",
+  "latest_metrics": {
+    "entry_service_hit_at_1": 0.8,
+    "entry_service_recall_at_3": 0.96,
+    "entry_service_mrr_at_3": 0.8666666666666667,
+    "no_result_count": 0,
+    "error_count": 0,
+    "average_latency_ms": 434,
+    "p95_latency_ms": 516
+  },
+  "evaluation_layer": "rag-service",
+  "endpoint": "http://localhost:8201/internal/v1/rag/service-entry/search",
+  "important_boundary": "target_entry_service 是用户提供并确认的隐藏 Ground Truth；运行器必须采集当前 rag-service 的真实 HTTP 返回，不得使用预置结果代替。"
+}
