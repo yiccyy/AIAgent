@@ -2,6 +2,9 @@ package com.aiagent.agent.tool.internal;
 
 import com.aiagent.agent.problem.service.EvidenceLoopService;
 import com.aiagent.agent.tool.model.PreparedToolExecution;
+import com.aiagent.agent.tool.model.ToolCall;
+import com.aiagent.agent.tool.model.ToolDefinition;
+import com.aiagent.agent.tool.api.ToolInvocationTarget;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
 import com.aiagent.agent.tool.model.ToolResultStatus;
 
@@ -14,8 +17,6 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.tool.ToolCallback;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -37,7 +38,7 @@ class AgentControlToolProviderTests {
         PreparedToolExecution execution = execution(AgentControlToolProvider.SUBMIT_TASK_OUTCOME,
             "{\"outcome\":\"NO_CONCLUSION\",\"reason\":\"用户询问能力\"}");
 
-        ToolExecutionResult result = provider.runToolSync("task-1", "executor-1", 1, 1, execution);
+        ToolExecutionResult result = provider.runTool("task-1", "executor-1", 1, 1, execution);
 
         assertThat(result.getStatus()).isEqualTo(ToolResultStatus.SUCCESS);
         assertThat(result.getResult().path("accepted").asBoolean()).isTrue();
@@ -51,7 +52,7 @@ class AgentControlToolProviderTests {
         PreparedToolExecution execution = execution(AgentControlToolProvider.SUBMIT_TASK_OUTCOME,
             "{\"outcome\":\"RESOLVED\",\"reason\":\"尝试绕过门禁\"}");
 
-        ToolExecutionResult result = provider.runToolSync("task-1", "executor-1", 1, 1, execution);
+        ToolExecutionResult result = provider.runTool("task-1", "executor-1", 1, 1, execution);
 
         assertThat(result.getStatus()).isEqualTo(ToolResultStatus.REJECTED);
         assertThat(result.getResult()).isNull();
@@ -59,11 +60,12 @@ class AgentControlToolProviderTests {
 
     @Test
     void shouldBuildWaitingDataFromConfirmationQuestion() {
-        // 1、只提交确认问题；2、执行任务结果工具；3、验证 Harness 自动生成可持久化等待数据。
+        // 1、只提交确认问题；2、执行任务结果工具；
+        // 3、验证 Harness 生成可持久化等待数据。
         PreparedToolExecution execution = execution(AgentControlToolProvider.SUBMIT_TASK_OUTCOME,
             "{\"outcome\":\"NEED_USER_CONFIRMATION\",\"reason\":\"缺少环境\",\"question\":\"请确认环境\"}");
 
-        ToolExecutionResult result = provider.runToolSync("task-1", "executor-1", 1, 1, execution);
+        ToolExecutionResult result = provider.runTool("task-1", "executor-1", 1, 1, execution);
 
         assertThat(result.getStatus()).isEqualTo(ToolResultStatus.SUCCESS);
         assertThat(result.getResult().path("waitingData").path("question").asText()).isEqualTo("请确认环境");
@@ -75,12 +77,12 @@ class AgentControlToolProviderTests {
         ObjectNode rejected = new ObjectMapper().createObjectNode();
         rejected.put("accepted", false);
         rejected.put("description", "最终原因缺少支持证据");
-        when(evidenceLoopService.recordFinalReasonSync(anyString(), anyString(), anyLong(), any()))
+        when(evidenceLoopService.recordFinalReason(anyString(), anyString(), anyLong(), any()))
             .thenReturn(rejected);
         PreparedToolExecution execution = execution(AgentControlToolProvider.RECORD_FINAL_REASON,
             "{\"mainReasonId\":1,\"evidenceIds\":[1],\"confidence\":\"POSSIBLE\"}");
 
-        ToolExecutionResult result = provider.runToolSync("task-1", "executor-1", 1, 1, execution);
+        ToolExecutionResult result = provider.runTool("task-1", "executor-1", 1, 1, execution);
 
         assertThat(result.getStatus()).isEqualTo(ToolResultStatus.REJECTED);
         assertThat(result.getDescription()).isEqualTo("最终原因缺少支持证据");
@@ -88,11 +90,12 @@ class AgentControlToolProviderTests {
 
     /** 根据真实内部工具定义构造已经通过前置校验的执行计划。 */
     private PreparedToolExecution execution(String toolName, String arguments) {
-        ToolCallback callback = provider.getTools().stream()
-            .filter(tool -> toolName.equals(tool.getToolDefinition().name()))
+        ToolDefinition definition = provider.getTools().stream()
+            .filter(tool -> toolName.equals(tool.name()))
             .findFirst().orElseThrow();
-        AssistantMessage.ToolCall call = new AssistantMessage.ToolCall(
+        ToolCall call = new ToolCall(
             "call-" + toolName, "function", toolName, arguments);
-        return PreparedToolExecution.executable(call, callback, arguments, "schema-hash");
+        ToolInvocationTarget target = (input, context) -> definition.name();
+        return PreparedToolExecution.executable(call, target, arguments, "schema-hash");
     }
 }

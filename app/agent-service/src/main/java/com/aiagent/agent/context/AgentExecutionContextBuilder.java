@@ -15,6 +15,7 @@ import com.aiagent.agent.conversation.model.ConversationSummaryResult;
 import com.aiagent.agent.conversation.service.ConversationCacheService;
 import com.aiagent.agent.conversation.service.ConversationQueryService;
 import com.aiagent.agent.conversation.service.ConversationSummaryService;
+import com.aiagent.agent.llm.model.LlmMessage;
 import com.aiagent.agent.task.model.TaskStartResult;
 import com.aiagent.agent.tool.model.ToolCallLimitTracker;
 import com.aiagent.agent.tool.service.ToolCallComparisonKeyGenerator;
@@ -24,10 +25,6 @@ import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
@@ -50,19 +47,79 @@ public class AgentExecutionContextBuilder {
     private final ContextTokenEstimator tokenEstimator;
 
     /** 为模型请求构建可信且不超限的上下文，优先复用缓存并在必要时回源和摘要。 */
-    public Mono<AgentExecutionContext> buildContext(UserRequestContext userContext, TaskStartResult taskStartResult) {
+    public Mono<AgentExecutionContext> buildContextReactive(UserRequestContext userContext,
+        TaskStartResult taskStartResult) {
         String conversationId = taskStartResult.task().getConversationId();
         // 起点：读取 Redis 会话缓存；换源：缓存可用继续使用，否则从 MySQL 重新读取。
-        Mono<ConversationCacheData> cacheData = conversationCacheService.loadRecentMessages(userContext, conversationId);
-        return cacheData.flatMap(data -> chooseContextSource(userContext, taskStartResult, data));
+        Mono<ConversationCacheData> cacheData = conversationCacheService
+            .loadRecentMessagesReactive(userContext, conversationId);
+        return cacheData.flatMap(data -> chooseContextSourceReactive(userContext, taskStartResult, data));
+    }
+
+    /**
+     * 构建一次 Agent 上下文，供普通任务执行主线调用。
+     *
+     * <p>缓存、数据库和摘要仍由各自适配器负责异步资源隔离；
+     * 这里把它们收敛成一个普通返回值，让任务主线只关注“准备 messages”。</p>
+     */
+    public AgentExecutionContext buildContext(UserRequestContext userContext,
+        TaskStartResult taskStartResult) {
+        ConversationCacheData cacheData = conversationCacheService.loadRecentMessages(userContext,
+            taskStartResult.task().getConversationId());
+        if (canUseCachedConversation(cacheData)) {
+            List<ConversationMessageEntity> history = selectCachedHistory(cacheData);
+            if (fitsContextLimit(taskStartResult, cacheData.summary(), history)) {
+                return createExecutionContext(taskStartResult, cacheData.summary(), history);
+            }
+        }
+        return buildContextFromDatabase(userContext, taskStartResult);
+    }
+
+    /** 从 MySQL 读取完整历史，必要时生成摘要，再构建最终 messages。 */
+    private AgentExecutionContext buildContextFromDatabase(UserRequestContext userContext,
+        TaskStartResult taskStartResult) {
+        String conversationId = taskStartResult.task().getConversationId();
+        List<ConversationMessageEntity> allMessages = conversationQueryService.listAllMessages(conversationId);
+        ConversationSummaryEntity latestSummary = conversationQueryService.findLatestSummary(conversationId)
+            .orElse(null);
+        List<ConversationMessageEntity> cacheMessages = allMessages.stream()
+            .filter(this::canUseDatabaseMessage).toList();
+        try {
+            rebuildConversationCache(userContext, conversationId, cacheMessages, latestSummary);
+        } catch (RuntimeException exception) {
+            log.warn("会话缓存修复失败，将继续使用 MySQL 上下文，conversationId={}",
+                conversationId, exception);
+        }
+        List<ConversationMessageEntity> eligible = selectMessagesAfterSummary(allMessages, latestSummary);
+        String summary = latestSummary == null ? null : latestSummary.getContent();
+        if (fitsContextLimit(taskStartResult, summary, eligible)) {
+            return createExecutionContext(taskStartResult, summary, eligible);
+        }
+        ConversationSummaryResult result = summaryService.summarizeForContext(conversationId, allMessages,
+            latestSummary, taskStartResult.task().getSystemPromptContent(), taskStartResult.userMessage().getContent());
+        conversationCacheService.updateSummary(userContext, conversationId, result.summary(),
+            result.lastSummarizedSequence());
+        return createExecutionContext(taskStartResult, result.summary(), result.recentMessages());
+    }
+
+    /** 重建缓存；Redis 故障交给上层决定是否继续使用数据库。 */
+    private void rebuildConversationCache(UserRequestContext userContext, String conversationId,
+        List<ConversationMessageEntity> messages, ConversationSummaryEntity summary) {
+        List<ConversationCacheMessage> cachedMessages = messages.stream()
+            .map(ConversationCacheMessage::from).toList();
+        String content = summary == null ? null : summary.getContent();
+        long lastSequence = summary == null ? 0 : summary.getLastSummarizedSequence();
+        conversationCacheService.rebuildCache(userContext, conversationId, cachedMessages,
+            content, lastSequence);
     }
 
     /** 判断缓存是否可直接使用，并把缓存数据换成最终模型上下文。 */
-    private Mono<AgentExecutionContext> chooseContextSource(UserRequestContext userContext, TaskStartResult taskStartResult,
+    private Mono<AgentExecutionContext> chooseContextSourceReactive(UserRequestContext userContext,
+        TaskStartResult taskStartResult,
         ConversationCacheData cacheData) {
         return canUseCachedConversation(cacheData)
-            ? buildFromCache(taskStartResult, cacheData)
-            : buildFromDatabase(userContext, taskStartResult);
+            ? buildFromCacheReactive(taskStartResult, cacheData)
+            : buildFromDatabaseReactive(userContext, taskStartResult);
     }
 
     /** 判断 Redis 缓存是否足够完整，可以直接作为本轮模型上下文来源。 */
@@ -75,14 +132,16 @@ public class AgentExecutionContextBuilder {
     }
 
     /** 从缓存构建上下文，并在缓存内容不完整或超限时切换到数据库路径。 */
-    private Mono<AgentExecutionContext> buildFromCache(TaskStartResult taskStartResult,
+    private Mono<AgentExecutionContext> buildFromCacheReactive(TaskStartResult taskStartResult,
         ConversationCacheData cacheData) {
+        // Redis 命中时，短期会话记忆由 Hash.summary 加上 List 最近 12 个用户轮次组成；
+        // 当前 history 已由缓存服务按轮次截取，summary 则在 createExecutionContext 中拼接。
         // 条件判断：只保留完成、允许进入上下文且没有被摘要覆盖的缓存消息。
         List<ConversationMessageEntity> history = selectCachedHistory(cacheData);
         if (!fitsContextLimit(taskStartResult, cacheData.summary(), history)) {
             UserRequestContext userContext = new UserRequestContext(taskStartResult.task().getTenantId(),
                 taskStartResult.task().getUserId());
-            return buildFromDatabase(userContext, taskStartResult);
+            return buildFromDatabaseReactive(userContext, taskStartResult);
         }
         return Mono.just(createExecutionContext(taskStartResult, cacheData.summary(), history));
     }
@@ -97,28 +156,30 @@ public class AgentExecutionContextBuilder {
     }
 
     /** 从数据库恢复可信会话上下文，并在修复缓存和生成摘要时明确消息范围。 */
-    private Mono<AgentExecutionContext> buildFromDatabase(UserRequestContext userContext,
+    private Mono<AgentExecutionContext> buildFromDatabaseReactive(UserRequestContext userContext,
         TaskStartResult taskStartResult) {
         String conversationId = taskStartResult.task().getConversationId();
-        Mono<List<ConversationMessageEntity>> messages = conversationQueryService.listAllMessages(conversationId);
-        Mono<Optional<ConversationSummaryEntity>> summary = conversationQueryService.findLatestSummary(conversationId);
+        Mono<List<ConversationMessageEntity>> messages = conversationQueryService
+            .listAllMessagesReactive(conversationId);
+        Mono<Optional<ConversationSummaryEntity>> summary = conversationQueryService
+            .findLatestSummaryReactive(conversationId);
         // 两个起点：同时查完整消息和最新摘要；换源：合并后修复缓存，再构建上下文。
         Mono<AgentExecutionContext> context = Mono.zip(messages, summary).flatMap(tuple -> {
             List<ConversationMessageEntity> allMessages = tuple.getT1();
             ConversationSummaryEntity latestSummary = tuple.getT2().orElse(null);
             List<ConversationMessageEntity> cacheMessages = allMessages.stream()
                 .filter(this::canUseDatabaseMessage).toList();
-            return rebuildConversationCache(userContext, conversationId, cacheMessages, latestSummary)
+            return rebuildConversationCacheReactive(userContext, conversationId, cacheMessages, latestSummary)
                 .timeout(conversationProperties.getCacheRebuildTimeout())
-                .onErrorResume(exception -> ignoreCacheRebuildFailure(conversationId, exception))
-                .then(Mono.defer(() -> buildDatabaseContext(userContext, taskStartResult, allMessages,
+                .onErrorResume(exception -> ignoreCacheRebuildFailureReactive(conversationId, exception))
+                .then(Mono.defer(() -> buildDatabaseContextReactive(userContext, taskStartResult, allMessages,
                     latestSummary)));
         });
         return context;
     }
 
     /** 基于摘要之后的有效消息构建模型上下文，必要时生成覆盖范围明确的新摘要。 */
-    private Mono<AgentExecutionContext> buildDatabaseContext(UserRequestContext userContext,
+    private Mono<AgentExecutionContext> buildDatabaseContextReactive(UserRequestContext userContext,
         TaskStartResult taskStartResult, List<ConversationMessageEntity> allMessages,
         ConversationSummaryEntity latestSummary) {
         List<ConversationMessageEntity> eligible = selectMessagesAfterSummary(allMessages, latestSummary);
@@ -127,35 +188,35 @@ public class AgentExecutionContextBuilder {
             return Mono.just(createExecutionContext(taskStartResult, summaryContent, eligible));
         }
         String conversationId = taskStartResult.task().getConversationId();
-        Mono<ConversationSummaryResult> summaryResult = summaryService.summarizeForContext(
+        Mono<ConversationSummaryResult> summaryResult = summaryService.summarizeForContextReactive(
             conversationId, allMessages, latestSummary,
             taskStartResult.task().getSystemPromptContent(), taskStartResult.userMessage().getContent());
-        return summaryResult.flatMap(result -> updateCacheAndBuildContext(
+        return summaryResult.flatMap(result -> updateCacheAndBuildContextReactive(
             userContext, taskStartResult, result));
     }
 
     /** 用数据库中的有效消息原子重建会话缓存，为后续请求恢复快速读取能力。 */
-    private Mono<Void> rebuildConversationCache(UserRequestContext userContext, String conversationId,
+    private Mono<Void> rebuildConversationCacheReactive(UserRequestContext userContext, String conversationId,
         List<ConversationMessageEntity> messages, ConversationSummaryEntity summary) {
         List<ConversationCacheMessage> cachedMessages = messages.stream()
             .map(ConversationCacheMessage::from).toList();
         String content = summary == null ? null : summary.getContent();
         long lastSummarizedSequence = summary == null ? 0 : summary.getLastSummarizedSequence();
-        return conversationCacheService.rebuildCache(userContext, conversationId, cachedMessages,
+        return conversationCacheService.rebuildCacheReactive(userContext, conversationId, cachedMessages,
             content, lastSummarizedSequence);
     }
 
     /** 记录缓存修复失败但继续使用数据库数据，避免缓存故障扩大为任务失败。 */
-    private Mono<Void> ignoreCacheRebuildFailure(String conversationId, Throwable exception) {
+    private Mono<Void> ignoreCacheRebuildFailureReactive(String conversationId, Throwable exception) {
         log.warn("会话缓存原子修复失败，将继续使用 MySQL 上下文，conversationId={}",
             conversationId, exception);
         return Mono.empty();
     }
 
     /** 保存新摘要元数据并构造最终模型上下文，确保摘要和原文消息范围一致。 */
-    private Mono<AgentExecutionContext> updateCacheAndBuildContext(UserRequestContext userContext,
+    private Mono<AgentExecutionContext> updateCacheAndBuildContextReactive(UserRequestContext userContext,
         TaskStartResult taskStartResult, ConversationSummaryResult summaryResult) {
-        return conversationCacheService.updateSummary(userContext, taskStartResult.task().getConversationId(),
+        return conversationCacheService.updateSummaryReactive(userContext, taskStartResult.task().getConversationId(),
                 summaryResult.summary(), summaryResult.lastSummarizedSequence())
             .thenReturn(createExecutionContext(taskStartResult, summaryResult.summary(),
                 summaryResult.recentMessages()));
@@ -164,13 +225,15 @@ public class AgentExecutionContextBuilder {
     /** 按模型可理解的顺序组装系统提示词、历史摘要、有效历史消息和当前用户问题。 */
     private AgentExecutionContext createExecutionContext(TaskStartResult taskStartResult, String summary,
         List<ConversationMessageEntity> history) {
-        List<Message> modelMessages = new ArrayList<>();
-        modelMessages.add(new SystemMessage(taskStartResult.task().getSystemPromptContent()));
+        List<LlmMessage> modelMessages = new ArrayList<>();
+        modelMessages.add(LlmMessage.system(taskStartResult.task().getSystemPromptContent()));
+        // Redis 命中时，历史短期记忆 = Hash.summary + List 最近配置轮次（当前默认 12 轮）；
+        // MySQL 回源时，history 可能是摘要之后的全部有效消息，不应机械理解为固定 12 轮。
         if (summary != null && !summary.isBlank()) {
-            modelMessages.add(new SystemMessage(SUMMARY_PREFIX + summary));
+            modelMessages.add(LlmMessage.system(SUMMARY_PREFIX + summary));
         }
         history.stream().map(this::toModelMessage).forEach(modelMessages::add);
-        modelMessages.add(new UserMessage(taskStartResult.userMessage().getContent()));
+        modelMessages.add(LlmMessage.user(taskStartResult.userMessage().getContent()));
         ToolCallLimitTracker toolCallLimits = new ToolCallLimitTracker(toolCallProperties, comparisonKeyGenerator);
         return new AgentExecutionContext(taskStartResult.task().getId(), taskStartResult.task().getConversationId(),
             taskStartResult.task().getUserMessageId(), taskStartResult.task().getAssistantMessageId(),
@@ -238,13 +301,13 @@ public class AgentExecutionContextBuilder {
         return entity;
     }
 
-    /** 根据消息角色转换为 Spring AI 消息，保证历史内容能被模型正确理解。 */
-    private Message toModelMessage(ConversationMessageEntity message) {
+    /** 根据消息角色转换为模型领域消息，保证上下文构建不依赖供应商框架。 */
+    private LlmMessage toModelMessage(ConversationMessageEntity message) {
         if (MessageRole.USER.name().equals(message.getRole())) {
-            return new UserMessage(message.getContent());
+            return LlmMessage.user(message.getContent());
         }
         if (MessageRole.ASSISTANT.name().equals(message.getRole())) {
-            return new AssistantMessage(message.getContent());
+            return LlmMessage.assistant(message.getContent(), List.of());
         }
         throw AgentException.invalidRequest("上下文包含不支持的消息角色");
     }

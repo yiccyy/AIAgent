@@ -10,6 +10,7 @@ import com.aiagent.agent.tool.mcp.service.McpToolSchemaHashCalculator;
 import com.aiagent.agent.tool.mcp.service.McpToolService;
 import com.aiagent.agent.tool.mcp.validation.ToolArgumentSchemaValidator;
 import com.aiagent.agent.tool.model.PreparedToolExecution;
+import com.aiagent.agent.tool.model.ToolCall;
 import com.aiagent.agent.tool.model.ToolCallValidationResult;
 import com.aiagent.agent.tool.model.ToolErrorType;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
@@ -87,9 +88,9 @@ class McpToolServiceTests {
         when(mcpClient.listTools()).thenReturn(new McpSchema.ListToolsResult(List.of(mcpTool), null));
         McpToolService client = createMcpToolService(mcpClientsProvider, toolCallProperties);
 
-        List<ToolCallback> mcpTools = client.listAvailableTools();
+        List<com.aiagent.agent.tool.model.ToolDefinition> mcpTools = client.discoverTools();
 
-        assertThat(mcpTools).singleElement().extracting(callback -> callback.getToolDefinition().name())
+        assertThat(mcpTools).singleElement().extracting(com.aiagent.agent.tool.model.ToolDefinition::name)
             .isEqualTo("service_status");
         verify(mcpClient).listTools();
     }
@@ -108,8 +109,8 @@ class McpToolServiceTests {
         when(mcpClient.listTools()).thenReturn(new McpSchema.ListToolsResult(List.of(mcpTool), null));
         McpToolService client = createMcpToolService(mcpClientsProvider, toolCallProperties);
 
-        StepVerifier.create(client.getAvailableTools()).expectNextCount(1).verifyComplete();
-        StepVerifier.create(client.getAvailableTools()).expectNextCount(1).verifyComplete();
+        StepVerifier.create(client.getAvailableToolsReactive()).expectNextCount(1).verifyComplete();
+        StepVerifier.create(client.getAvailableToolsReactive()).expectNextCount(1).verifyComplete();
 
         verify(mcpClient, times(1)).listTools();
     }
@@ -128,7 +129,7 @@ class McpToolServiceTests {
         when(mcpClient.listTools()).thenReturn(new McpSchema.ListToolsResult(List.of(mcpTool), null));
         McpToolService client = createMcpToolService(mcpClientsProvider, toolCallProperties);
 
-        StepVerifier.create(Flux.merge(client.getAvailableTools(), client.getAvailableTools()))
+        StepVerifier.create(Flux.merge(client.getAvailableToolsReactive(), client.getAvailableToolsReactive()))
             .expectNextCount(2).verifyComplete();
 
         verify(mcpClient, times(1)).listTools();
@@ -149,9 +150,9 @@ class McpToolServiceTests {
             .thenThrow(new IllegalStateException("MCP 暂时不可用"));
         McpToolService client = createMcpToolService(mcpClientsProvider, toolCallProperties);
 
-        StepVerifier.create(client.getAvailableTools()).expectNextCount(1).verifyComplete();
-        StepVerifier.create(client.refreshToolSnapshot()).expectError(AgentException.class).verify();
-        StepVerifier.create(client.getAvailableTools()).expectNextCount(1).verifyComplete();
+        StepVerifier.create(client.getAvailableToolsReactive()).expectNextCount(1).verifyComplete();
+        StepVerifier.create(client.refreshToolSnapshotReactive()).expectError(AgentException.class).verify();
+        StepVerifier.create(client.getAvailableToolsReactive()).expectNextCount(1).verifyComplete();
 
         verify(mcpClient, times(2)).listTools();
     }
@@ -174,12 +175,12 @@ class McpToolServiceTests {
             new McpSchema.ListToolsResult(List.of(secondTool), null));
         McpToolService client = createMcpToolService(mcpClientsProvider, toolCallProperties);
 
-        StepVerifier.create(client.getAvailableTools())
-            .assertNext(tools -> assertThat(tools).extracting(tool -> tool.getToolDefinition().name())
+        StepVerifier.create(client.getAvailableToolsReactive())
+            .assertNext(tools -> assertThat(tools).extracting(tool -> tool.name())
                 .containsExactly("service_status"))
             .verifyComplete();
-        StepVerifier.create(client.getAvailableTools())
-            .assertNext(tools -> assertThat(tools).extracting(tool -> tool.getToolDefinition().name())
+        StepVerifier.create(client.getAvailableToolsReactive())
+            .assertNext(tools -> assertThat(tools).extracting(tool -> tool.name())
                 .containsExactly("service_status_v2"))
             .verifyComplete();
 
@@ -410,7 +411,7 @@ class McpToolServiceTests {
     /**
      * 执行步骤：1、补充固定任务 ID；2、委托待测试客户端执行单个调用。
      */
-    private ToolExecutionResult execute(AssistantMessage.ToolCall toolCall, List<ToolCallback> mcpTools) {
+    private ToolExecutionResult execute(ToolCall toolCall, List<ToolCallback> mcpTools) {
         List<PreparedToolExecution> executions = mcpToolClient.prepareExecutions(
             List.of(ToolCallValidationResult.allowed(toolCall)), mcpTools);
         return mcpToolClient.executeTool("task-1", executions.get(0));
@@ -433,9 +434,9 @@ class McpToolServiceTests {
             discoveryScheduler, registryProperties, new SimpleMeterRegistry());
     }
 
-    private AssistantMessage.ToolCall createMcpToolCall(String callId, String toolName, String arguments) {
+    private ToolCall createMcpToolCall(String callId, String toolName, String arguments) {
         // 1. 接收调用标识、工具名和参数；2. 构造 MCP 工具调用。
-        return new AssistantMessage.ToolCall(callId, "function", toolName, arguments);
+        return new ToolCall(callId, "function", toolName, arguments);
     }
 
     private ToolCallback createMcpTool(String name, Function<String, String> executor) {

@@ -2,7 +2,6 @@ package com.aiagent.agent.task.service;
 
 import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.common.user.UserRequestContext;
-import com.aiagent.agent.config.properties.AppProperties.AgentTaskProperties;
 import com.aiagent.agent.context.AgentExecutionContextBuilder;
 import com.aiagent.agent.conversation.cache.ConversationCacheMessage;
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
@@ -18,7 +17,6 @@ import com.aiagent.agent.task.enums.TaskStatus;
 import com.aiagent.agent.task.event.AgentTaskEvent;
 import com.aiagent.agent.task.event.AgentTaskEventType;
 import com.aiagent.agent.task.event.TaskEventService;
-import com.aiagent.agent.task.event.TaskStreamEvent;
 import com.aiagent.agent.task.model.TaskResult;
 import com.aiagent.agent.task.model.TaskStartResult;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
@@ -27,15 +25,12 @@ import com.aiagent.agent.tool.service.ToolResultFormatter;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
 
 /**
  * 执行已经创建好的排障任务。
@@ -46,7 +41,7 @@ import reactor.core.publisher.Mono;
  * <p>阅读导航：先看 {@link #buildContextAndRunAgentLoop}，再跳到
  * {@code AgentLoopService.executeLoop}，那里是消息、模型和工具的最小闭环。</p>
  *
- * <p>任务创建和 SSE 连接由 {@link TaskLifecycleService} 负责，本类只负责一次任务的后台执行，
+ * <p>任务创建和 SSE 连接由 {@link TaskLifecycleService} 负责，本类只负责一次任务的执行，
  * 这样从执行入口可以直接找到上下文、Agent 循环和结果收敛代码。</p>
  */
 @Slf4j
@@ -66,168 +61,194 @@ public class AgentTaskRunner {
     private final TaskEventService taskEventService;
     private final ConversationCacheService conversationCacheService;
     private final ConversationSummaryService summaryService;
-    private final AgentTaskProperties taskProperties;
     private final AgentLoopService agentLoopService;
     private final ToolResultFormatter toolResultFormatter;
+    private final TaskHeartbeatService taskHeartbeatService;
 
     /**
-     * 执行一次已创建的任务。
+     * 执行一项任务，是任务执行线程的主入口。
      *
-     * <p>执行步骤：1、取得数据库执行权；2、构建 Agent 上下文；</p>
-     * <p>3、运行 Agent 主循环并保存事件；</p>
-     * <p>4、保存任务结果和会话缓存；5、释放会话锁。</p>
+     * <p>执行步骤：1、取得任务执行权；2、构建 messages；3、进入 Agent 主循环；
+     * 4、逐条保存和发布事件；5、保存任务终态、会话缓存并释放会话锁。</p>
+     * <p>模型和工具调用发生在各自专用线程池，数据库事务只包围本地数据库写入。</p>
      */
-    public Mono<Void> runTask(UserRequestContext userContext, TaskStartResult taskStartResult,
+    public void runTask(UserRequestContext userContext, TaskStartResult taskStartResult,
         String lockToken) {
         TaskExecutionState state = new TaskExecutionState();
-        Mono<Void> executionPermission = tryGetTaskExecutionPermission(taskStartResult);
-        final Mono<Void> runAgentLoop = buildContextAndRunAgentLoop(userContext, taskStartResult, lockToken, state);
-        Mono<Void> execution = executionPermission.then(runAgentLoop)
-            .onErrorResume(exception -> handleUnexpectedTaskFailure(
-                userContext, taskStartResult, state, exception));
-        return releaseTaskLockAfterExecution(execution, userContext, taskStartResult, lockToken);
-    }
-
-    /** 尝试取得任务执行权，防止多个实例同时调用模型并写入同一任务。 */
-    private Mono<Void> tryGetTaskExecutionPermission(TaskStartResult taskStartResult) {
-        Mono<Boolean> permissionResult = taskPersistenceService
-            .tryGetTaskExecutionPermission(taskStartResult.task().getId(), EXECUTOR_ID);
-        return permissionResult.flatMap(permissionGranted -> {
-            if (!Boolean.TRUE.equals(permissionGranted)) {
-                return Mono.error(AgentException.conflict("任务执行权已被其他实例占用"));
+        try {
+            if (!taskPersistenceService.tryGetTaskExecutionPermission(taskStartResult.task().getId(), EXECUTOR_ID)) {
+                throw AgentException.conflict("任务执行权已被其他实例占用");
             }
             taskStartResult.task().setCurrentExecutorId(EXECUTOR_ID);
-            return Mono.empty();
-        });
-    }
-
-    /**
-     * 先构建模型上下文，再把上下文交给 Agent 主循环。
-     *
-     * <p>执行步骤：1、从缓存或数据库读取会话内容；2、生成 messages 和执行上下文；
-     * 3、运行 Agent；4、逐个保存并发布 Agent 事件。</p>
-     */
-    private Mono<Void> buildContextAndRunAgentLoop(UserRequestContext userContext, TaskStartResult taskStartResult,
-        String lockToken, TaskExecutionState state) {
-        Mono<AgentExecutionContext> context = contextBuilder.buildContext(userContext, taskStartResult);
-        return context.flatMapMany(value ->
-            runAgentLoopAndSaveEvents(userContext, taskStartResult, lockToken, value, state)).then();
-    }
-
-    /** 任务执行结束后释放会话锁；释放失败不覆盖已经产生的任务结果。 */
-    private Mono<Void> releaseTaskLockAfterExecution(Mono<Void> execution,
-        UserRequestContext userContext, TaskStartResult taskStartResult, String lockToken) {
-        Mono<Void> releaseLock = conversationTaskLockService.releaseTaskLock(userContext,
-            taskStartResult.task().getConversationId(), lockToken);
-        return execution.then(releaseLock).onErrorResume(exception -> {
-            log.error("释放会话任务锁失败，taskId={}", taskStartResult.task().getId(), exception);
-            return Mono.empty();
-        });
-    }
-
-    /** 运行 Agent 主循环，同时监听停止信号，并按顺序保存和发布事件。 */
-    private Flux<TaskStreamEvent> runAgentLoopAndSaveEvents(UserRequestContext userContext,
-        TaskStartResult taskStartResult, String lockToken, AgentExecutionContext context,
-        TaskExecutionState state) {
-        state.context = context;
-        Mono<Void> stopSignal = waitForStopRequest(userContext, taskStartResult, lockToken, state);
-        Flux<AgentTaskEvent> agentEvents = agentLoopService.startAgentLoop(context);
-        Flux<AgentTaskEvent> stoppableEvents = agentEvents.takeUntilOther(stopSignal)
-            .concatWith(Flux.defer(() -> buildStoppedEvent(taskStartResult, state)));
-        return stoppableEvents.concatMap(event -> saveAndPublishEvent(
-            userContext, taskStartResult, state, event));
-    }
-
-    /** 监控取消、数据库取消和心跳状态，任何停止信号都会结束 Agent 事件流。 */
-    private Mono<Void> waitForStopRequest(UserRequestContext userContext,
-        TaskStartResult taskStartResult, String lockToken, TaskExecutionState state) {
-        Mono<Void> cancellation = taskCancellationService
-            .waitForCancellation(taskStartResult.task().getId())
-            .doOnSuccess(ignored -> state.stopReason.compareAndSet(null, StopReason.CANCELLED));
-        Mono<Void> databaseCancellation = waitForDatabaseCancellation(taskStartResult, state);
-        Mono<Void> heartbeatFailure = waitForHeartbeatFailure(userContext, taskStartResult,
-            lockToken, state);
-        return Mono.firstWithSignal(cancellation, databaseCancellation, heartbeatFailure);
-    }
-
-    /** 定时查库，命中“已请求取消”后结束数据库取消检查。 */
-    private Mono<Void> waitForDatabaseCancellation(TaskStartResult taskStartResult,
-        TaskExecutionState state) {
-        Flux<Boolean> cancellationChecks = Flux.interval(Duration.ofMillis(250))
-            .concatMap(ignored -> taskQueryService.isCancellationRequested(taskStartResult.task().getId()));
-        return cancellationChecks.filter(Boolean.TRUE::equals).next().then()
-            .doOnSuccess(ignored -> state.stopReason.compareAndSet(null, StopReason.CANCELLED));
-    }
-
-    /** 定时续租 Redis 锁和数据库执行权，防止失去执行权后继续写数据。 */
-    private Mono<Void> waitForHeartbeatFailure(UserRequestContext userContext,
-        TaskStartResult taskStartResult, String lockToken, TaskExecutionState state) {
-        Flux<Boolean> heartbeatChecks = Flux.interval(taskProperties.getHeartbeatInterval())
-            .concatMap(ignored -> refreshHeartbeat(userContext, taskStartResult, lockToken));
-        return heartbeatChecks.filter(Boolean.FALSE::equals).next().then()
-            .doOnSuccess(ignored -> state.stopReason.compareAndSet(null, StopReason.HEARTBEAT_FAILURE));
-    }
-
-    /** 同时续租 Redis 会话锁和数据库执行权，并合并为一个是否仍可执行的结果。 */
-    private Mono<Boolean> refreshHeartbeat(UserRequestContext userContext,
-        TaskStartResult taskStartResult, String lockToken) {
-        Mono<Boolean> lockAlive = conversationTaskLockService.refreshTaskLock(userContext,
-            taskStartResult.task().getConversationId(), lockToken);
-        Mono<Boolean> executionAlive = taskPersistenceService.refreshTaskExecution(
-            taskStartResult.task().getId(), EXECUTOR_ID, taskStartResult.task().getExecutionVersion());
-        return Mono.zip(lockAlive, executionAlive).map(result -> result.getT1() && result.getT2());
-    }
-
-    /** 把取消或心跳失效转换为客户端可以识别的任务失败事件。 */
-    private Flux<AgentTaskEvent> buildStoppedEvent(TaskStartResult taskStartResult,
-        TaskExecutionState state) {
-        if (state.finished.get() || state.stopReason.get() == null) {
-            return Flux.empty();
+            state.heartbeatHandle = taskHeartbeatService.start(userContext, taskStartResult.task().getId(),
+                taskStartResult.task().getConversationId(), lockToken, EXECUTOR_ID,
+                taskStartResult.task().getExecutionVersion());
+            AgentExecutionContext context = contextBuilder.buildContext(userContext, taskStartResult);
+            state.context = context;
+            agentLoopService.runMainLoop(context,
+                event -> saveAndPublishEvent(userContext, taskStartResult, state, event),
+                () -> shouldStopTask(taskStartResult.task().getId(), state));
+            publishStoppedEventIfNeeded(userContext, taskStartResult, state);
+        } catch (Throwable exception) {
+            handleUnexpectedTaskFailure(userContext, taskStartResult, state, exception);
+        } finally {
+            closeHeartbeat(state);
+            releaseTaskLock(userContext, taskStartResult, lockToken);
+            refreshSummaryAfterTask(userContext, taskStartResult, state);
         }
-        String taskId = taskStartResult.task().getId();
-        if (state.stopReason.get() == StopReason.CANCELLED) {
-            return Flux.just(AgentTaskEvent.taskFailed(taskId, "TASK_CANCELLED", "任务已取消",
-                taskElapsedMillis(taskStartResult.task())));
-        }
-        return Flux.just(AgentTaskEvent.taskFailed(taskId, "TASK_HEARTBEAT_TIMEOUT",
-            "任务心跳更新失败，请重试", taskElapsedMillis(taskStartResult.task())));
     }
 
-    /** 统一保存 Agent 事件和任务终态。 */
-    private Mono<TaskStreamEvent> saveAndPublishEvent(UserRequestContext userContext,
-        TaskStartResult taskStartResult, TaskExecutionState state, AgentTaskEvent event) {
+    /** 保存单条事件；终态先提交任务结果，再发布结束通知，
+     * 避免客户端先看到未落库的任务状态。 */
+    private void saveAndPublishEvent(UserRequestContext userContext, TaskStartResult taskStartResult,
+        TaskExecutionState state, AgentTaskEvent event) {
         if (event.getType() == AgentTaskEventType.CONTENT_DELTA && event.getContent() != null) {
             state.content.append(event.getContent());
         }
-        Mono<Void> partialAnswerSave = shouldSavePartialAnswer(state)
-            ? savePartialAnswer(taskStartResult, state) : Mono.empty();
+        if (shouldSavePartialAnswer(state)) {
+            savePartialAnswer(taskStartResult, state);
+        }
         if (!isTaskFinished(event)) {
-            return saveRunningTaskEvent(partialAnswerSave, taskStartResult, state, event);
+            taskEventService.appendEvent(taskStartResult.task().getId(), state.context.getExecutorId(),
+                state.context.getExecutionVersion(), event);
+            return;
         }
         state.finished.set(true);
         TaskResult taskResult = buildTaskResult(state, event);
-        return saveFinishedTaskEvent(userContext, taskStartResult, state, taskResult, partialAnswerSave);
+        if (!taskPersistenceService.finishTask(taskStartResult, taskResult)) {
+            state.resultSaved.set(true);
+            return;
+        }
+        state.resultSaved.set(true);
+        state.summaryRefreshNeeded = true;
+        updateConversationCache(userContext, taskStartResult, taskResult);
+        taskEventService.appendTerminalEvent(taskStartResult.task().getId(), event);
     }
 
-    /** 保存普通事件；部分回答保存完成后才写入当前事件。 */
-    private Mono<TaskStreamEvent> saveRunningTaskEvent(Mono<Void> partialAnswerSave,
-        TaskStartResult taskStartResult, TaskExecutionState state, AgentTaskEvent event) {
-        Mono<TaskStreamEvent> saveEvent = taskEventService.appendEvent(taskStartResult.task().getId(),
-            state.context.getExecutorId(), state.context.getExecutionVersion(), event);
-        return partialAnswerSave.then(saveEvent);
+    /** 只在模型轮次之间检查取消和租约失效，避免在事务或外部工具调用中强行中断。 */
+    private boolean shouldStopTask(String taskId, TaskExecutionState state) {
+        if (taskCancellationService.isCancellationRequested(taskId)
+            || taskQueryService.isCancellationRequested(taskId)) {
+            state.stopReason.compareAndSet(null, StopReason.CANCELLED);
+            return true;
+        }
+        if (state.heartbeatHandle != null && state.heartbeatHandle.isLeaseLost()) {
+            state.stopReason.compareAndSet(null, StopReason.HEARTBEAT_FAILURE);
+            return true;
+        }
+        return false;
     }
 
-    /** 按任务结果、会话缓存、摘要维护的顺序完成任务收尾。 */
-    private Mono<TaskStreamEvent> saveFinishedTaskEvent(UserRequestContext userContext,
-        TaskStartResult taskStartResult, TaskExecutionState state, TaskResult taskResult,
-        Mono<Void> partialAnswerSave) {
-        Mono<Void> saveResult = partialAnswerSave.then(taskPersistenceService.finishTask(
-            taskStartResult, taskResult)).doOnSuccess(ignored -> state.resultSaved.set(true));
-        Mono<Void> saveCache = saveResult.then(updateConversationCache(
-            userContext, taskStartResult, taskResult));
-        return saveCache.doOnSuccess(ignored -> refreshSummaryInBackground(
-                userContext, taskStartResult.task().getConversationId()))
-            .then(Mono.empty());
+    /** 保存取消或执行权失效事件；已经保存终态时不重复覆盖任务结果。 */
+    private void publishStoppedEventIfNeeded(UserRequestContext userContext, TaskStartResult taskStartResult,
+        TaskExecutionState state) {
+        if (state.finished.get() || state.stopReason.get() == null) {
+            return;
+        }
+        String errorCode = state.stopReason.get() == StopReason.CANCELLED
+            ? "TASK_CANCELLED" : "TASK_HEARTBEAT_TIMEOUT";
+        String message = state.stopReason.get() == StopReason.CANCELLED
+            ? "任务已取消" : "任务心跳更新失败，请重试";
+        AgentTaskEvent event = AgentTaskEvent.taskFailed(taskStartResult.task().getId(), errorCode, message,
+            taskElapsedMillis(taskStartResult.task()));
+        saveAndPublishEvent(userContext, taskStartResult, state, event);
+    }
+
+    /** 任务主线发生未处理异常时，尽量保存失败终态，避免客户端永久等待。 */
+    private void handleUnexpectedTaskFailure(UserRequestContext userContext, TaskStartResult taskStartResult,
+        TaskExecutionState state, Throwable exception) {
+        if (state.resultSaved.get()) {
+            return;
+        }
+        log.error("任务执行发生未处理异常，taskId={}", taskStartResult.task().getId(), exception);
+        AgentTaskEvent failed = buildFailureEvent(taskStartResult.task().getId(), exception);
+        try {
+            if (state.context == null) {
+                boolean saved = taskPersistenceService.finishTask(taskStartResult, buildTaskResult(state, failed));
+                if (!saved) {
+                    state.resultSaved.set(true);
+                    return;
+                }
+                state.resultSaved.set(true);
+                taskEventService.appendTerminalEvent(taskStartResult.task().getId(), failed);
+            } else {
+                saveAndPublishEvent(userContext, taskStartResult, state, failed);
+            }
+        } catch (Throwable persistException) {
+            log.error("任务失败结果保存异常，taskId={}", taskStartResult.task().getId(), persistException);
+        }
+    }
+
+    /** 将已知依赖异常保留给客户端，未知异常统一隐藏底层细节。 */
+    private AgentTaskEvent buildFailureEvent(String taskId, Throwable exception) {
+        if (exception instanceof AgentException agentException) {
+            return AgentTaskEvent.taskFailed(taskId, agentException.getErrorCode().name(), agentException.getMessage());
+        }
+        return AgentTaskEvent.taskFailed(taskId, "AGENT_INTERNAL_ERROR", "Agent 任务执行失败");
+    }
+
+    /** 保存部分回答，复用原有执行权校验和事务边界。 */
+    private void savePartialAnswer(TaskStartResult taskStartResult, TaskExecutionState state) {
+        String content = state.content.toString();
+        state.lastSavedAnswerLength = content.length();
+        taskPersistenceService.savePartialAnswer(taskStartResult.task().getId(),
+            taskStartResult.assistantMessage().getId(), content, state.context.getExecutorId(),
+            state.context.getExecutionVersion());
+    }
+
+    /** 更新会话缓存；缓存故障只记录日志，不影响已经提交的任务结果。 */
+    private void updateConversationCache(UserRequestContext userContext, TaskStartResult taskStartResult,
+        TaskResult taskResult) {
+        try {
+            boolean succeeded = TaskStatus.COMPLETED.name().equals(taskResult.status());
+            List<ConversationCacheMessage> messages = new ArrayList<>();
+            messages.add(toCacheMessage(taskStartResult.systemMessage(), MessageStatus.COMPLETED.name(),
+                false, taskStartResult.systemMessage().getContent()));
+            messages.add(toCacheMessage(taskStartResult.userMessage(), MessageStatus.COMPLETED.name(),
+                succeeded, taskStartResult.userMessage().getContent()));
+            taskResult.toolExecutions().forEach(tool -> messages.add(toolCacheMessage(taskStartResult, tool)));
+            messages.add(toCacheMessage(taskStartResult.assistantMessage(), toMessageStatus(taskResult.status()),
+                succeeded, taskResult.assistantContent()));
+            conversationCacheService.appendMessages(userContext,
+                taskStartResult.task().getConversationId(), messages);
+        } catch (Throwable exception) {
+            log.warn("更新会话缓存失败，taskId={}", taskStartResult.task().getId(), exception);
+        }
+    }
+
+    /** 任务终态和会话锁都处理完成后再刷新摘要，避免摘要模型调用延长会话锁占用。 */
+    private void refreshSummaryAfterTask(UserRequestContext userContext, TaskStartResult taskStartResult,
+        TaskExecutionState state) {
+        if (!state.summaryRefreshNeeded) {
+            return;
+        }
+        refreshSummary(userContext, taskStartResult.task().getConversationId());
+    }
+
+    /** 刷新会话摘要；摘要失败只记录日志，不影响已经提交的任务结果。 */
+    private void refreshSummary(UserRequestContext userContext, String conversationId) {
+        try {
+            List<ConversationMessageEntity> messages = conversationQueryService.listAllMessages(conversationId);
+            ConversationSummaryEntity previous = conversationQueryService.findLatestSummary(conversationId)
+                .orElse(null);
+            summaryService.refreshSummaryIfNeeded(conversationId, messages, previous);
+            conversationQueryService.findLatestSummary(conversationId).ifPresent(summary ->
+                conversationCacheService.updateSummary(userContext, conversationId, summary.getContent(),
+                    summary.getLastSummarizedSequence()));
+        } catch (Throwable exception) {
+            log.warn("会话摘要刷新失败，conversationId={}", conversationId, exception);
+        }
+    }
+
+    /** 释放会话锁，释放失败不能覆盖已经保存的任务结果。 */
+    private void releaseTaskLock(UserRequestContext userContext, TaskStartResult taskStartResult,
+        String lockToken) {
+        try {
+            conversationTaskLockService.releaseTaskLock(userContext,
+                taskStartResult.task().getConversationId(), lockToken);
+        } catch (Throwable exception) {
+            log.error("释放会话任务锁失败，taskId={}", taskStartResult.task().getId(), exception);
+        }
     }
 
     /** 判断是否需要保存部分回答，降低长回答频繁写库成本并保留断线恢复能力。 */
@@ -235,13 +256,11 @@ public class AgentTaskRunner {
         return state.content.length() - state.lastSavedAnswerLength >= PARTIAL_ANSWER_SAVE_INTERVAL;
     }
 
-    /** 持久化当前未结束的回答片段，使任务中断后仍能恢复已经生成的内容。 */
-    private Mono<Void> savePartialAnswer(TaskStartResult taskStartResult, TaskExecutionState state) {
-        String content = state.content.toString();
-        state.lastSavedAnswerLength = content.length();
-        return taskPersistenceService.savePartialAnswer(taskStartResult.task().getId(),
-            taskStartResult.task().getAssistantMessageId(), content, state.context.getExecutorId(),
-            state.context.getExecutionVersion());
+    /** 任务结束时停止独立心跳，避免已完成任务继续刷新执行租约。 */
+    private void closeHeartbeat(TaskExecutionState state) {
+        if (state.heartbeatHandle != null) {
+            state.heartbeatHandle.close();
+        }
     }
 
     /** 将 Agent 结束事件转换为任务持久化结果，统一处理完成、取消和失败。 */
@@ -267,22 +286,6 @@ public class AgentTaskRunner {
             event.getErrorMessage(), outcome, event.getWaitingData(), stopReason, tools);
     }
 
-    /** 更新会话短期上下文，使下一次模型请求只看到有效消息。 */
-    private Mono<Void> updateConversationCache(UserRequestContext userContext,
-        TaskStartResult taskStartResult, TaskResult taskResult) {
-        boolean succeeded = TaskStatus.COMPLETED.name().equals(taskResult.status());
-        List<ConversationCacheMessage> messages = new ArrayList<>();
-        messages.add(toCacheMessage(taskStartResult.systemMessage(), MessageStatus.COMPLETED.name(),
-            false, taskStartResult.systemMessage().getContent()));
-        messages.add(toCacheMessage(taskStartResult.userMessage(), MessageStatus.COMPLETED.name(),
-            succeeded, taskStartResult.userMessage().getContent()));
-        taskResult.toolExecutions().forEach(tool -> messages.add(toolCacheMessage(taskStartResult, tool)));
-        messages.add(toCacheMessage(taskStartResult.assistantMessage(), toMessageStatus(taskResult.status()),
-            succeeded, taskResult.assistantContent()));
-        return conversationCacheService.appendMessages(userContext,
-            taskStartResult.task().getConversationId(), messages);
-    }
-
     /** 把数据库消息转换为 Redis 会话缓存模型。 */
     private ConversationCacheMessage toCacheMessage(ConversationMessageEntity message, String status,
         boolean includedInContext, String content) {
@@ -297,50 +300,6 @@ public class AgentTaskRunner {
         return new ConversationCacheMessage(null, taskStartResult.assistantMessage().getSequenceNo(),
             taskStartResult.task().getId(), taskStartResult.userMessage().getId(), "TOOL", status,
             toolResultFormatter.formatForModel(tool), false);
-    }
-
-    /** 收敛后台异常，尽量保存任务终态和部分回答，避免客户端永久等待。 */
-    private Mono<Void> handleUnexpectedTaskFailure(UserRequestContext userContext,
-        TaskStartResult taskStartResult, TaskExecutionState state, Throwable exception) {
-        if (state.resultSaved.get()) {
-            return Mono.empty();
-        }
-        log.error("任务执行发生未处理异常，taskId={}", taskStartResult.task().getId(), exception);
-        AgentTaskEvent failed = AgentTaskEvent.taskFailed(taskStartResult.task().getId(),
-            "AGENT_INTERNAL_ERROR", "Agent 任务执行失败");
-        TaskResult taskResult = buildTaskResult(state, failed);
-        state.finished.set(true);
-        return taskPersistenceService.finishTask(taskStartResult, taskResult)
-            .then(updateConversationCache(userContext, taskStartResult, taskResult))
-            .onErrorResume(persistException -> {
-                log.error("任务失败结果保存异常，taskId={}",
-                    taskStartResult.task().getId(), persistException);
-                return Mono.empty();
-            });
-    }
-
-    /** 在任务结束后异步维护长会话摘要，不阻塞当前任务结束。 */
-    private void refreshSummaryInBackground(UserRequestContext userContext, String conversationId) {
-        Mono<Void> refresh = refreshSummaryAndCache(userContext, conversationId);
-        refresh.subscribe(null, exception -> log.warn("异步会话摘要生成失败，conversationId={}",
-            conversationId, exception));
-    }
-
-    /** 读取消息和旧摘要，生成新摘要后写回 Redis 缓存。 */
-    private Mono<Void> refreshSummaryAndCache(UserRequestContext userContext, String conversationId) {
-        Mono<List<ConversationMessageEntity>> messages = conversationQueryService
-            .listAllMessages(conversationId);
-        Mono<Optional<ConversationSummaryEntity>> previousSummary = conversationQueryService
-            .findLatestSummary(conversationId);
-        Mono<Void> refreshSummary = Mono.zip(messages, previousSummary)
-            .flatMap(tuple -> summaryService.refreshSummaryIfNeeded(
-                conversationId, tuple.getT1(), tuple.getT2().orElse(null)));
-        Mono<Optional<ConversationSummaryEntity>> latestSummary = refreshSummary
-            .then(conversationQueryService.findLatestSummary(conversationId));
-        return latestSummary.flatMap(optional -> optional
-            .map(summary -> conversationCacheService.updateSummary(userContext, conversationId,
-                summary.getContent(), summary.getLastSummarizedSequence()))
-            .orElseGet(Mono::empty));
     }
 
     /** 计算历史任务的服务端耗时，供事件缓存清理后的恢复场景展示。 */
@@ -368,7 +327,7 @@ public class AgentTaskRunner {
         };
     }
 
-    /** 单次后台执行的可变状态只在对应串行事件链中访问。 */
+    /** 单次任务执行的可变状态只在对应串行执行线程中访问。 */
     private static final class TaskExecutionState {
         private final StringBuilder content = new StringBuilder();
         private final AtomicBoolean finished = new AtomicBoolean();
@@ -376,6 +335,8 @@ public class AgentTaskRunner {
         private final AtomicReference<StopReason> stopReason = new AtomicReference<>();
         private AgentExecutionContext context;
         private int lastSavedAnswerLength;
+        private TaskHeartbeatService.TaskHeartbeatHandle heartbeatHandle;
+        private boolean summaryRefreshNeeded;
     }
 
     /** 主动停止原因。 */

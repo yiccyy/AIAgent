@@ -3,7 +3,6 @@ package com.aiagent.agent.config.model;
 import com.aiagent.agent.client.OpenAiToolCallStreamInterceptor;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.ai.openai.http.okhttp.OpenAiHttpClientBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.ObjectMapper;
@@ -17,12 +16,9 @@ public class OpenAiToolCallStreamConfiguration {
 
     private final ObjectMapper objectMapper;
 
-    /**
-     * 配置步骤：1. 创建无状态 HTTP 定制器；
-     * 2. 为每个模型响应创建独立的工具片段归一化状态。
-     */
+    /** 创建模型流拦截器，确保手工创建的 OpenAI 客户端也经过协议归一化。 */
     @Bean
-    public OpenAiHttpClientBuilderCustomizer openAiToolCallStreamCustomizer() {
-        return builder -> builder.interceptor(new OpenAiToolCallStreamInterceptor(objectMapper));
+    public OpenAiToolCallStreamInterceptor openAiToolCallStreamInterceptor() {
+        return new OpenAiToolCallStreamInterceptor(objectMapper);
     }
 }

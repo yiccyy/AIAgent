@@ -76,7 +76,7 @@ public class RagServiceClient {
         return response;
     }
 
-    /** 将 RAG HTTP 错误转换为 MCP 工具可以识别的同步异常。 */
+    /** 将 RAG HTTP 错误转换为 MCP 工具可以识别的异常。 */
     private void throwRagError(ClientHttpResponse response) {
         try {
             byte[] content = response.getBody().readAllBytes();

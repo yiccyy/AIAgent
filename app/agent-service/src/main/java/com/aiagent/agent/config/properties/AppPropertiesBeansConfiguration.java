@@ -9,7 +9,9 @@ import com.aiagent.agent.config.properties.AppProperties.ToolCallProperties;
 import com.aiagent.agent.config.properties.AppProperties.McpToolRegistryProperties;
 import com.aiagent.agent.config.properties.AppProperties.UserContextProperties;
 import com.aiagent.agent.config.properties.AppProperties.AgentPromptProperties;
+import com.aiagent.agent.config.properties.AppProperties.LlmProperties;
 import com.aiagent.agent.config.model.ModelExecutionScheduler;
+import com.aiagent.agent.config.task.TaskHeartbeatScheduler;
 import com.aiagent.agent.config.tool.McpToolDiscoveryScheduler;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -46,10 +48,16 @@ public class AppPropertiesBeansConfiguration {
         return properties.getToolExecution();
     }
 
-    /** 1、读取根配置；2、暴露模型同步调用线程池配置引用。 */
+    /** 1、读取根配置；2、暴露模型调用线程池配置引用。 */
     @Bean
     public AppProperties.ModelExecutionProperties modelExecutionProperties(AppProperties properties) {
         return properties.getModelExecution();
+    }
+
+    /** 1、读取根配置；2、暴露模型提供方配置；3、供具体模型网关按启动配置装配。 */
+    @Bean
+    public LlmProperties llmProperties(AppProperties properties) {
+        return properties.getLlm();
     }
 
     /** 1、读取模型线程池配置；2、注册独立调度器；3、由 Spring 负责生命周期关闭。 */
@@ -57,6 +65,13 @@ public class AppPropertiesBeansConfiguration {
     public ModelExecutionScheduler modelExecutionScheduler(
         AppProperties.ModelExecutionProperties properties, MeterRegistry meterRegistry) {
         return new ModelExecutionScheduler(properties, meterRegistry);
+    }
+
+    /** 1、读取任务线程池容量；2、创建独立心跳调度器；3、由 Spring 负责释放资源。 */
+    @Bean(destroyMethod = "close")
+    public TaskHeartbeatScheduler taskHeartbeatScheduler(
+        AppProperties.AgentTaskProperties properties, MeterRegistry meterRegistry) {
+        return new TaskHeartbeatScheduler(properties, meterRegistry);
     }
 
     @Bean

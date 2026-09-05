@@ -43,7 +43,7 @@ class AgentTaskQueryServiceTests {
 
     @BeforeEach
     void setUp() {
-        when(databaseOperationExecutor.execute(any())).thenAnswer(invocation -> {
+        when(databaseOperationExecutor.executeReactive(any())).thenAnswer(invocation -> {
             Callable<Object> operation = invocation.getArgument(0);
             return Mono.fromCallable(operation);
         });
@@ -53,7 +53,8 @@ class AgentTaskQueryServiceTests {
 
     @Test
     void shouldBuildTaskSummaryWithOrderedUniqueStagesAndServerElapsedTime() {
-        // 1、准备一个已结束任务和阶段事件；2、按事件顺序去重阶段；3、验证服务端耗时。
+        // 1、准备一个已结束任务和阶段事件；2、按事件顺序去重阶段；
+        // 3、验证服务端耗时。
         UserRequestContext userContext = new UserRequestContext("tenant-1", "user-1");
         LocalDateTime startedAt = LocalDateTime.of(2026, 9, 1, 10, 0);
         AgentTaskEntity task = task("task-1", "COMPLETED", startedAt, startedAt.plusSeconds(26));
@@ -67,7 +68,7 @@ class AgentTaskQueryServiceTests {
             event("task-1", 3, "检索知识"),
             event("task-1", 4, "生成回答")));
 
-        StepVerifier.create(taskQueryService.listOwnedTaskSummaries(userContext, "conversation-1", 100))
+        StepVerifier.create(taskQueryService.listOwnedTaskSummariesReactive(userContext, "conversation-1", 100))
             .assertNext(items -> {
                 TaskSummaryResponse summary = items.get(0);
                 assertThat(summary.taskId()).isEqualTo("task-1");
@@ -84,7 +85,7 @@ class AgentTaskQueryServiceTests {
         when(conversationMapper.findConversation("conversation-1", "tenant-1", "user-1"))
             .thenReturn(null);
 
-        StepVerifier.create(taskQueryService.listOwnedTaskSummaries(userContext, "conversation-1", 100))
+        StepVerifier.create(taskQueryService.listOwnedTaskSummariesReactive(userContext, "conversation-1", 100))
             .expectErrorMessage("会话不存在")
             .verify();
     }
@@ -113,7 +114,7 @@ class AgentTaskQueryServiceTests {
         when(conversationMapper.listToolExecutions("task-1")).thenReturn(List.of(tool));
         when(conversationMapper.listEvidence("task-1")).thenReturn(List.of(evidence));
 
-        StepVerifier.create(taskQueryService.getOwnedTaskTimeline(userContext, "task-1"))
+        StepVerifier.create(taskQueryService.getOwnedTaskTimelineReactive(userContext, "task-1"))
             .assertNext(timeline -> {
                 TaskTimelineResponse response = timeline;
                 assertThat(response.getElapsedMillis()).isEqualTo(26_000L);

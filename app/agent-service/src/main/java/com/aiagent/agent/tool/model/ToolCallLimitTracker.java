@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.ai.chat.messages.AssistantMessage;
 
 /**
  * 记录单次 Agent 任务的工具调用次数和重复调用次数。
@@ -36,7 +35,7 @@ public class ToolCallLimitTracker {
      * 校验步骤：1、按模型原始顺序计算任务调用次数；2、校验单次模型响应上限；
      * 3、校验重复调用上限。
      */
-    public List<ToolCallValidationResult> validate(List<AssistantMessage.ToolCall> toolCalls) {
+    public List<ToolCallValidationResult> validate(List<ToolCall> toolCalls) {
         List<ToolCallValidationResult> validationResults = new ArrayList<>(toolCalls.size());
         for (int index = 0; index < toolCalls.size(); index++) {
             validationResults.add(validateSingleCall(toolCalls.get(index), index));
@@ -60,7 +59,7 @@ public class ToolCallLimitTracker {
      * 校验步骤：1、增加任务调用次数；2、校验任务和单次模型响应上限；
      * 3、登记并校验重复调用次数。
      */
-    private ToolCallValidationResult validateSingleCall(AssistantMessage.ToolCall toolCall,
+    private ToolCallValidationResult validateSingleCall(ToolCall toolCall,
         int modelResponseIndex) {
         totalCallCount++;
         if (totalCallCount > properties.getMaxCallsPerTask()) {

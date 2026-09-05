@@ -433,10 +433,14 @@ public interface ConversationMapper {
         @Param("errorMessage") String errorMessage, @Param("outcome") String outcome,
         @Param("stopReason") String stopReason, @Param("completedAt") LocalDateTime completedAt);
 
-    /** 1、查询心跳超时任务；2、限制单批数量，避免数据库事务执行时间过长。 */
+    /** 1、查询心跳或执行租约超时任务；
+     * 2、限制单批数量，避免数据库事务执行时间过长。 */
     @Select("""
         SELECT * FROM agent_task
-        WHERE status = 'RUNNING' AND heartbeat_deadline_at < #{now}
+        WHERE status = 'RUNNING'
+          AND (heartbeat_deadline_at IS NULL
+            OR heartbeat_deadline_at < #{now}
+            OR (execution_deadline_at IS NOT NULL AND execution_deadline_at < #{now}))
         ORDER BY heartbeat_deadline_at ASC LIMIT #{limit}
         """)
     List<AgentTaskEntity> listUnresponsiveTasks(@Param("now") LocalDateTime now, @Param("limit") int limit);
@@ -641,15 +645,22 @@ public interface ConversationMapper {
     List<ReasonEvidenceRelationEntity> listReasonEvidenceRelationsInProblem(
         @Param("taskId") String taskId, @Param("problemId") String problemId, @Param("reasonId") Long reasonId);
 
-    /** 1、原子递增任务事件序号；2、调用方已锁定任务后读取新序号。 */
+    /** 1、原子递增任务事件序号；2、执行中事件校验执行权；
+     * 3、终态事件允许补写结束通知。 */
     @Update("""
         <script>
         UPDATE agent_task
         SET next_event_sequence = next_event_sequence + 1
-        WHERE id = #{taskId} AND status = 'RUNNING'
-        <if test="executorId != null">
-          AND current_executor_id = #{executorId} AND execution_version = #{executionVersion}
-        </if>
+        WHERE id = #{taskId}
+        <choose>
+          <when test="executorId != null">
+            AND status = 'RUNNING'
+            AND current_executor_id = #{executorId} AND execution_version = #{executionVersion}
+          </when>
+          <otherwise>
+            AND status IN ('RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED')
+          </otherwise>
+        </choose>
         </script>
         """)
     int increaseTaskEventSequence(@Param("taskId") String taskId, @Param("executorId") String executorId,

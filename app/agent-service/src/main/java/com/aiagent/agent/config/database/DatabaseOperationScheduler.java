@@ -39,7 +39,7 @@ public class DatabaseOperationScheduler implements AutoCloseable {
     private final Timer executionTimer;
     private final Counter queueExpiredCounter;
 
-    /** 创建数据库阻塞调用的隔离执行环境，防止 MyBatis 占用 WebFlux 线程和无限堆积请求。
+    /** 创建数据库阻塞调用的隔离执行环境，防止 MyBatis 占用业务线程和无限堆积请求。
      *
      * 创建步骤：1、创建拒绝和耗时指标；2、创建固定大小有界线程池；
      * 3、包装为 Reactor 调度器；4、暴露容量指标。
@@ -60,20 +60,20 @@ public class DatabaseOperationScheduler implements AutoCloseable {
         registerCapacityGauges(meterRegistry);
     }
 
-    /** 将同步数据库操作转换为带排队保护和执行耗时记录的 Reactor 链。
+    /** 将数据库操作转换为带排队保护和执行耗时记录的 Reactor 链。
      *
      * 提交步骤：1、记录排队起点；2、在线程真正开始工作时校验排队时长；
-     * 3、记录实际执行耗时；4、执行同步数据库操作。
+     * 3、记录实际执行耗时；4、执行数据库操作。
      */
-    public <T> Mono<T> submit(Callable<T> operation) {
+    public <T> Mono<T> submitReactive(Callable<T> operation) {
         long submittedNanos = System.nanoTime();
         return Mono.fromCallable(() -> executeOperation(operation, submittedNanos)).subscribeOn(scheduler);
     }
 
     /**
-     * 在线程池中同步执行数据库操作，供已经运行在 Agent 专用线程的普通业务循环使用。
+     * 在线程池中执行数据库操作，供已经运行在 Agent 专用线程的业务循环使用。
      *
-     * <p>这里的同步只发生在 Agent 工作线程，不会阻塞 WebFlux 事件线程；数据库调用仍由数据库专用线程池承载。</p>
+     * <p>数据库调用由数据库专用线程池承载，避免阻塞 Agent 工作线程。</p>
      */
     public <T> T submitAndWait(Callable<T> operation) {
         long submittedNanos = System.nanoTime();

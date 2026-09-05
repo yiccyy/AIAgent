@@ -25,7 +25,8 @@ management:
 
 app:
   tool-publication:
-    # 配置中心初始值；后续变更由 McpToolPublicationService.refresh 动态生效。
+    # 第一阶段只暴露 stable；所有新实例完成升级后，再切换为 stable + gray。
+    # 灰度工具归入 stable 后，下一轮发布再收敛回 stable，完成发布闭环。
     exposed-groups:
       - stable
   rag-client:

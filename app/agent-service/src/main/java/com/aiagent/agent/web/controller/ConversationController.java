@@ -27,7 +27,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import reactor.core.publisher.Mono;
 
 /**
  * 会话生命周期与历史查询接口。
@@ -46,7 +45,7 @@ public class ConversationController {
     /** 1、解析身份；2、新建服务端会话。 */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Mono<ConversationResponse> createConversation(
+    public ConversationResponse createConversation(
         @RequestHeader(name = "X-Tenant-Id", required = false) String tenantId,
         @RequestHeader(name = "X-User-Id", required = false) String userId,
         @Valid @RequestBody(required = false) CreateConversationRequest request) {
@@ -56,7 +55,7 @@ public class ConversationController {
 
     /** 1、解析身份和归档筛选；2、分页返回会话列表。 */
     @GetMapping
-    public Mono<List<ConversationResponse>> listConversations(
+    public List<ConversationResponse> listConversations(
         @RequestHeader(name = "X-Tenant-Id", required = false) String tenantId,
         @RequestHeader(name = "X-User-Id", required = false) String userId,
         @RequestParam(defaultValue = "active") String status,
@@ -68,7 +67,7 @@ public class ConversationController {
 
     /** 1、验证会话所有权；2、按消息 ID 增量读取历史。 */
     @GetMapping("/{conversationId}/messages")
-    public Mono<List<MessageResponse>> listMessages(
+    public List<MessageResponse> listMessages(
         @RequestHeader(name = "X-Tenant-Id", required = false) String tenantId,
         @RequestHeader(name = "X-User-Id", required = false) String userId,
         @PathVariable String conversationId,
@@ -80,7 +79,7 @@ public class ConversationController {
 
     /** 1、验证会话所有权；2、批量返回每轮任务的耗时、状态和阶段摘要。 */
     @GetMapping("/{conversationId}/tasks")
-    public Mono<List<TaskSummaryResponse>> listTaskSummaries(
+    public List<TaskSummaryResponse> listTaskSummaries(
         @RequestHeader(name = "X-Tenant-Id", required = false) String tenantId,
         @RequestHeader(name = "X-User-Id", required = false) String userId,
         @PathVariable String conversationId,
@@ -91,7 +90,7 @@ public class ConversationController {
 
     /** 1、更新名称和归档状态；2、返回最新会话。 */
     @PatchMapping("/{conversationId}")
-    public Mono<ConversationResponse> updateConversation(
+    public ConversationResponse updateConversation(
         @RequestHeader(name = "X-Tenant-Id", required = false) String tenantId,
         @RequestHeader(name = "X-User-Id", required = false) String userId,
         @PathVariable String conversationId,
@@ -103,18 +102,18 @@ public class ConversationController {
     /** 1、把会话标记为已删除；2、清理 Redis 会话缓存。 */
     @DeleteMapping("/{conversationId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public Mono<Void> deleteConversation(
+    public void deleteConversation(
         @RequestHeader(name = "X-Tenant-Id", required = false) String tenantId,
         @RequestHeader(name = "X-User-Id", required = false) String userId,
         @PathVariable String conversationId) {
         UserRequestContext userContext = currentUserService.getCurrentUser(tenantId, userId);
-        return conversationManagementService.deleteConversation(userContext, conversationId)
-            .then(conversationCacheService.clearCache(userContext, conversationId));
+        conversationManagementService.deleteConversation(userContext, conversationId);
+        conversationCacheService.clearCache(userContext, conversationId);
     }
 
     /** 1、验证原所有者；2、恢复软删除会话。 */
     @PostMapping("/{conversationId}/restore")
-    public Mono<ConversationResponse> restoreConversation(
+    public ConversationResponse restoreConversation(
         @RequestHeader(name = "X-Tenant-Id", required = false) String tenantId,
         @RequestHeader(name = "X-User-Id", required = false) String userId,
         @PathVariable String conversationId) {

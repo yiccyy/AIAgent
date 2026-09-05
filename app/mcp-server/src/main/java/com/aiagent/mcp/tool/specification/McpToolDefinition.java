@@ -12,8 +12,7 @@ public class McpToolDefinition {
     private final String publicationGroup;
     private final McpStatelessServerFeatures.SyncToolSpecification specification;
 
-    public McpToolDefinition(String publicationGroup,
-        McpStatelessServerFeatures.SyncToolSpecification specification) {
+    public McpToolDefinition(String publicationGroup, McpStatelessServerFeatures.SyncToolSpecification specification) {
         if (publicationGroup == null || publicationGroup.isBlank()) {
             throw new IllegalArgumentException("工具发布分组不能为空");
         }

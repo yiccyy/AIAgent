@@ -14,7 +14,7 @@ public final class McpToolResultFactory {
         return envelope(ToolResultConstants.SUCCESS, ToolResultConstants.EXECUTION_SUCCEEDED, result);
     }
 
-    /** 返回成功但无数据结果，避免把“没有命中”误报成工具故障。 */
+    /** 返回成功但无数据结果，避免把 没有命中 误报成工具故障。 */
     public static Map<String, Object> noData() {
         return envelope(ToolResultConstants.SUCCESS_NO_DATA, ToolResultConstants.NO_DATA, Map.of());
     }

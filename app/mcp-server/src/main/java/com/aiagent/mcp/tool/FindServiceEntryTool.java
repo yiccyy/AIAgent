@@ -20,11 +20,7 @@ import tools.jackson.databind.JsonNode;
 public class FindServiceEntryTool implements McpToolHandler<FindServiceEntryToolRequest> {
 
     private static final String TOOL_NAME = "findServiceEntry";
-    private static final String TOOL_DESCRIPTION =
-        "根据用户问题现象返回一个推荐入口和两个有序备用入口。"
-        + "当入口服务不明确时必须先单独调用，"
-        + "下一轮必须先排查 recommendedService；只有实时证据表明其不相关时，"
-        + "才能依次使用 fallbackServices";
+    private static final String TOOL_DESCRIPTION = "根据用户问题现象定位相关入口服务，为后续排查提供服务候选。";
 
     private final RagServiceClient ragServiceClient;
 
@@ -44,7 +40,9 @@ public class FindServiceEntryTool implements McpToolHandler<FindServiceEntryTool
     }
 
     /**
-     * 执行步骤：1、读取问题现象和补充线索；2、调用 RAG 专用检索；
+     * 执行步骤：
+     * 1、读取问题现象和补充线索；
+     * 2、调用 RAG 专用检索；
      * 3、根据候选数量返回成功或无数据状态。
      */
     @Override

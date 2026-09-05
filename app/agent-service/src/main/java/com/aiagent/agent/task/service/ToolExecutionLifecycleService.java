@@ -49,24 +49,24 @@ public class ToolExecutionLifecycleService {
     private final ToolResultFormatter toolResultFormatter;
 
     /** 在工具执行前记录完整批次，保证每个模型调用都有可追踪的生命周期起点。 */
-    public Mono<Void> createPendingExecutions(String taskId, List<PreparedToolExecution> executions) {
-        return createPendingExecutions(taskId, null, 0, executions);
+    public Mono<Void> createPendingExecutionsReactive(String taskId, List<PreparedToolExecution> executions) {
+        return createPendingExecutionsReactive(taskId, null, 0, executions);
     }
 
     /** 在校验当前实例执行权后，原子创建本轮全部 PENDING 工具记录和审计事件。 */
-    public Mono<Void> createPendingExecutions(String taskId, String executorId, long executionVersion,
+    public Mono<Void> createPendingExecutionsReactive(String taskId, String executorId, long executionVersion,
         List<PreparedToolExecution> executions) {
-        return databaseOperationExecutor.execute(() -> {
+        return databaseOperationExecutor.executeReactive(() -> {
             transactionTemplate.executeWithoutResult(status ->
                 createPendingExecutionsInTransaction(taskId, executorId, executionVersion, executions));
             return true;
         }).then();
     }
 
-    /** 同步创建本轮全部 PENDING 工具记录，供普通 Agent 主循环调用。 */
-    public void createPendingExecutionsSync(String taskId, String executorId, long executionVersion,
+    /** 创建本轮全部 PENDING 工具记录，供 Agent 主循环调用。 */
+    public void createPendingExecutions(String taskId, String executorId, long executionVersion,
         List<PreparedToolExecution> executions) {
-        databaseOperationExecutor.executeSync(() -> {
+        databaseOperationExecutor.execute(() -> {
             transactionTemplate.executeWithoutResult(status ->
                 createPendingExecutionsInTransaction(taskId, executorId, executionVersion, executions));
             return true;
@@ -74,23 +74,23 @@ public class ToolExecutionLifecycleService {
     }
 
     /** 将工具从待执行推进到执行中，确保同一工具不会被多个实例或重复流程执行。 */
-    public Mono<Void> markRunning(String taskId, String toolCallId) {
-        return markRunning(taskId, null, 0, toolCallId);
+    public Mono<Void> markRunningReactive(String taskId, String toolCallId) {
+        return markRunningReactive(taskId, null, 0, toolCallId);
     }
 
     /** 在事务内校验执行权，并只允许状态为 PENDING 的工具进入 RUNNING。 */
-    public Mono<Void> markRunning(String taskId, String executorId, long executionVersion,
+    public Mono<Void> markRunningReactive(String taskId, String executorId, long executionVersion,
         String toolCallId) {
-        return databaseOperationExecutor.execute(() -> {
+        return databaseOperationExecutor.executeReactive(() -> {
             transactionTemplate.executeWithoutResult(status ->
                 markRunningInTransaction(taskId, executorId, executionVersion, toolCallId));
             return true;
         }).then();
     }
 
-    /** 同步推进工具状态到 RUNNING，供普通 Agent 主循环调用。 */
-    public void markRunningSync(String taskId, String executorId, long executionVersion, String toolCallId) {
-        databaseOperationExecutor.executeSync(() -> {
+    /** 推进工具状态到 RUNNING，供 Agent 主循环调用。 */
+    public void markRunning(String taskId, String executorId, long executionVersion, String toolCallId) {
+        databaseOperationExecutor.execute(() -> {
             transactionTemplate.executeWithoutResult(status ->
                 markRunningInTransaction(taskId, executorId, executionVersion, toolCallId));
             return true;
@@ -98,24 +98,24 @@ public class ToolExecutionLifecycleService {
     }
 
     /** 保存工具最终结果和生命周期终态，避免迟到结果覆盖已经收敛的任务状态。 */
-    public Mono<Void> completeExecution(String taskId, ToolExecutionResult result) {
-        return completeExecution(taskId, null, 0, result);
+    public Mono<Void> completeExecutionReactive(String taskId, ToolExecutionResult result) {
+        return completeExecutionReactive(taskId, null, 0, result);
     }
 
     /** 在事务内校验执行权，保存工具终态并追加可查询的工具完成事件。 */
-    public Mono<Void> completeExecution(String taskId, String executorId, long executionVersion,
+    public Mono<Void> completeExecutionReactive(String taskId, String executorId, long executionVersion,
         ToolExecutionResult result) {
-        return databaseOperationExecutor.execute(() -> {
+        return databaseOperationExecutor.executeReactive(() -> {
             transactionTemplate.executeWithoutResult(status ->
                 completeExecutionInTransaction(taskId, executorId, executionVersion, result));
             return true;
         }).then();
     }
 
-    /** 同步保存工具最终状态，供普通 Agent 主循环调用。 */
-    public void completeExecutionSync(String taskId, String executorId, long executionVersion,
+    /** 保存工具最终状态，供 Agent 主循环调用。 */
+    public void completeExecution(String taskId, String executorId, long executionVersion,
         ToolExecutionResult result) {
-        databaseOperationExecutor.executeSync(() -> {
+        databaseOperationExecutor.execute(() -> {
             transactionTemplate.executeWithoutResult(status ->
                 completeExecutionInTransaction(taskId, executorId, executionVersion, result));
             return true;

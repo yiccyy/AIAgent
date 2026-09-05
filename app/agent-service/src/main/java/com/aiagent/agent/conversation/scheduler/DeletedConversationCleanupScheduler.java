@@ -23,8 +23,11 @@ public class DeletedConversationCleanupScheduler {
         fixedDelayString = "${app.conversation.cleanup-interval}"
     )
     public void cleanupDeletedConversations() {
-        conversationManagementService.deleteConversationsPastRetention().subscribe(
-            count -> log.info("已删除会话清理完成，count={}", count),
-            exception -> log.error("清理已删除会话失败", exception));
+        try {
+            int count = conversationManagementService.deleteConversationsPastRetention();
+            log.info("已删除会话清理完成，count={}", count);
+        } catch (RuntimeException exception) {
+            log.error("清理已删除会话失败", exception);
+        }
     }
 }

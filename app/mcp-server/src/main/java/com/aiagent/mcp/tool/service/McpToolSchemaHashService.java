@@ -27,14 +27,8 @@ public class McpToolSchemaHashService {
 
     /** 延迟取得完整工具定义，避免工具发布服务和哈希服务互相初始化。 */
     private final ObjectProvider<McpToolDefinitions> toolDefinitions;
-    /** 将 MCP 工具 Schema 转换为稳定 JSON。 */
+    /** 将 MCP 工具 Schema 转换为稳定 JSON，并保存当前进程冻结的工具定义哈希。 */
     private final ObjectMapper objectMapper;
-    /**
-     * 每个工具对应的hash
-     * key 工具名
-     * value 对应工具的hash值
-     */
-    /** 当前 MCP 进程冻结的工具名到工具定义哈希映射。 */
     private final Map<String, String> localHashes = new LinkedHashMap<>();
     /** 防止首次调用并发触发重复初始化。 */
     private volatile boolean initialized;

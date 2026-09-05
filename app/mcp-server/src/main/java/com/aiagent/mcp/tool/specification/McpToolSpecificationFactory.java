@@ -17,7 +17,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * MCP 工具 Specification 工厂，统一完成 Schema 生成、参数转换和执行边界处理。
+ * MCP 工具 Specification 工厂，生成 MCP 工具定义
  */
 @Component
 public class McpToolSpecificationFactory {
@@ -34,8 +34,11 @@ public class McpToolSpecificationFactory {
     }
 
     /**
-     * 创建步骤：1、根据请求类型生成输入 Schema；2、创建工具定义；
-     * 3、绑定统一执行入口；4、返回 Spring AI MCP 可注册的 Specification。
+     * 创建步骤：
+     * 1、根据请求类型生成输入 Schema；
+     * 2、创建工具定义；
+     * 3、绑定统一执行入口；
+     * 4、返回 Spring AI MCP 可注册的 Specification。
      */
     public <T> McpStatelessServerFeatures.SyncToolSpecification create(McpToolHandler<T> handler) {
         McpSchema.Tool definition = McpSchema.Tool.builder()
@@ -44,7 +47,10 @@ public class McpToolSpecificationFactory {
             .inputSchema(generateInputSchema(handler.getRequestType()))
             .outputSchema(outputSchema())
             .build();
-        return McpStatelessServerFeatures.SyncToolSpecification.builder().tool(definition)
+        return McpStatelessServerFeatures.SyncToolSpecification.builder()
+            //创建tool
+            .tool(definition)
+            //绑定统一的 callHandler。真正发起调用的执行方法
             .callHandler((transport, request) -> execute(request, handler))
             .build();
     }
@@ -54,6 +60,7 @@ public class McpToolSpecificationFactory {
         Map<String, Object> envelope;
         boolean error = false;
         try {
+            //调用方请求来了之后，先判断下工具是否已经发布，未发布则拒绝调用
             publicationServiceProvider.getObject().ensureExposed(handler.getToolName());
             schemaHashService.validate(handler.getToolName(), request.meta());
             T toolRequest = objectMapper.convertValue(request.arguments(), handler.getRequestType());

@@ -8,6 +8,8 @@ import com.aiagent.agent.task.entity.ToolExecutionEntity;
 import com.aiagent.agent.task.enums.ToolExecutionLifecycleStatus;
 import com.aiagent.agent.tool.constant.ToolResultDescriptionConstants;
 import com.aiagent.agent.tool.model.PreparedToolExecution;
+import com.aiagent.agent.tool.api.ToolInvocationTarget;
+import com.aiagent.agent.tool.model.ToolCall;
 import com.aiagent.agent.tool.model.ToolErrorType;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
 import com.aiagent.agent.tool.model.ToolResultStatus;
@@ -32,8 +34,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import reactor.core.publisher.Flux;
@@ -64,7 +64,7 @@ class ToolExecutionLifecycleServiceTests {
     void setUp() {
         // 1、让数据库执行器执行测试任务；2、注入映射器和事务模板；
         // 3、创建生命周期服务。
-        lenient().when(databaseOperationExecutor.execute(any())).thenAnswer(invocation -> {
+        lenient().when(databaseOperationExecutor.executeReactive(any())).thenAnswer(invocation -> {
             Callable<Object> operation = invocation.getArgument(0);
             return Mono.fromCallable(operation);
         });
@@ -82,12 +82,12 @@ class ToolExecutionLifecycleServiceTests {
     void shouldCreateEntireBatchAsPendingBeforeExecution() {
         // 1、创建一轮允许和拒绝计划；2、原子写入 PENDING；
         // 3、验证模型原始顺序与参数被保留。
-        ToolCallback toolCallback = org.mockito.Mockito.mock(ToolCallback.class);
+        ToolInvocationTarget toolCallback = org.mockito.Mockito.mock(ToolInvocationTarget.class);
         List<PreparedToolExecution> executions = List.of(
             PreparedToolExecution.executable(
                 toolCall("call-1", "{\"page\":1}"), toolCallback, "{\"page\":1}", "schema-hash"),
             PreparedToolExecution.rejected(toolCall("call-2", "{}"), ToolErrorType.TOOL_NOT_FOUND));
-        StepVerifier.create(lifecycleService.createPendingExecutions("task-1", executions))
+        StepVerifier.create(lifecycleService.createPendingExecutionsReactive("task-1", executions))
             .verifyComplete();
 
         ArgumentCaptor<ToolExecutionEntity> captor = ArgumentCaptor.forClass(ToolExecutionEntity.class);
@@ -106,7 +106,7 @@ class ToolExecutionLifecycleServiceTests {
         // 3、验证不会重复调用外部工具。
         when(conversationMapper.markToolExecutionRunning(any(), any(), any())).thenReturn(0);
 
-        StepVerifier.create(lifecycleService.markRunning("task-1", "call-1"))
+        StepVerifier.create(lifecycleService.markRunningReactive("task-1", "call-1"))
             .expectErrorSatisfies(exception -> assertThat(exception).isInstanceOf(AgentException.class)
                 .hasMessageContaining("拒绝重复执行"))
             .verify();
@@ -118,15 +118,15 @@ class ToolExecutionLifecycleServiceTests {
         // 3、验证终态语义准确。
         when(conversationMapper.completeToolExecution(any())).thenReturn(1);
         Flux<Void> completions = Flux.concat(
-            lifecycleService.completeExecution("task-1",
+            lifecycleService.completeExecutionReactive("task-1",
                 ToolExecutionResult.success("call-1", "status", ToolResultStatus.SUCCESS,
                     ToolResultDescriptionConstants.SUCCESS,
                     new tools.jackson.databind.ObjectMapper().createObjectNode().put("status", "UP"), 1)),
-            lifecycleService.completeExecution("task-1", ToolExecutionResult.error(
+            lifecycleService.completeExecutionReactive("task-1", ToolExecutionResult.error(
                 "call-2", "status", ToolErrorType.TIMEOUT, true, 1)),
-            lifecycleService.completeExecution("task-1", ToolExecutionResult.error(
+            lifecycleService.completeExecutionReactive("task-1", ToolExecutionResult.error(
                 "call-3", "status", ToolErrorType.EXECUTION_REJECTED, true, 0)),
-            lifecycleService.completeExecution("task-1", ToolExecutionResult.error(
+            lifecycleService.completeExecutionReactive("task-1", ToolExecutionResult.error(
                 "call-4", "status", ToolErrorType.UNKNOWN, false, 0)));
         StepVerifier.create(completions).verifyComplete();
 
@@ -169,8 +169,8 @@ class ToolExecutionLifecycleServiceTests {
     }
 
     /** 1、创建带固定名称的工具调用；2、保留测试指定的调用标识和参数。 */
-    private AssistantMessage.ToolCall toolCall(String callId, String arguments) {
-        return new AssistantMessage.ToolCall(callId, "function", "service_status", arguments);
+    private ToolCall toolCall(String callId, String arguments) {
+        return new ToolCall(callId, "function", "service_status", arguments);
     }
 
 }

@@ -36,8 +36,8 @@ class ToolResultFormatterTests {
 
     @Test
     void shouldFormatErrorWithoutManualJsonEscaping() throws Exception {
-        // 1. 创建包含特殊字符的失败结果；2. 格式化并反序列化；
-        // 3. 验证内容无损且字段完整。
+        // 1. 创建包含特殊字符的失败结果；2、格式化并反序列化；
+        // 3、验证内容无损且字段完整。
         ToolExecutionResult result = ToolExecutionResult.error("call-2", "service_status",
             ToolErrorType.TOOL_EXECUTION_ERROR, false, 1);
 
@@ -49,7 +49,7 @@ class ToolResultFormatterTests {
     }
 
     /**
-     * 解析步骤：1. 使用明确泛型读取 JSON；2. 返回便于字段断言的模型响应。
+     * 解析步骤：1、使用明确泛型读取 JSON；2、返回便于字段断言的模型响应。
      */
     private Map<String, Object> readPayload(String payload) throws Exception {
         return objectMapper.readValue(payload, new TypeReference<>() {

@@ -17,13 +17,14 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.extern.slf4j.Slf4j;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
-/** 使用独立、有界且可观测的线程池隔离同步摘要模型调用。 */
+/** 使用独立、有界且可观测的线程池隔离摘要模型调用。 */
 @Slf4j
 public class ModelExecutionScheduler implements AutoCloseable {
 
@@ -37,12 +38,12 @@ public class ModelExecutionScheduler implements AutoCloseable {
     private final Timer executionTimer;
     private final Counter queueExpiredCounter;
 
-    /** 创建摘要模型的隔离执行环境，避免同步模型调用与数据库、工具共享容量。
+    /** 创建摘要模型的隔离执行环境，避免模型调用与数据库、工具共享容量。
      *
      * 创建步骤：1、创建固定有界线程池；2、注册排队和执行指标；
      * 3、包装为 Reactor 调度器。
      *
-     * <p>为什么单独建池：同步模型调用可能长时间占用线程，
+     * <p>为什么单独建池：模型调用可能长时间占用线程，
      * 不能与数据库和工具共享容量。</p>
      */
     public ModelExecutionScheduler(ModelExecutionProperties properties, MeterRegistry meterRegistry) {
@@ -51,7 +52,7 @@ public class ModelExecutionScheduler implements AutoCloseable {
         this.queueWaitTimer = Timer.builder("agent.model.execution.queue.wait")
             .description("摘要模型任务进入工作线程前的等待时间").register(meterRegistry);
         this.executionTimer = Timer.builder("agent.model.execution.duration")
-            .description("摘要模型同步调用执行耗时").register(meterRegistry);
+            .description("摘要模型调用执行耗时").register(meterRegistry);
         this.queueExpiredCounter = Counter.builder("agent.model.execution.queue.expired")
             .description("超过最大排队时间而放弃的摘要模型任务数量").register(meterRegistry);
         Counter rejectedCounter = Counter.builder("agent.model.execution.rejected")
@@ -59,19 +60,23 @@ public class ModelExecutionScheduler implements AutoCloseable {
         this.executor = createExecutor(properties, rejectedCounter);
         this.scheduler = Schedulers.fromExecutorService(executor, "model-execution");
         registerCapacityGauges(meterRegistry);
-    }
-
-    /** 将同步摘要模型调用转换为带排队保护和超时监控的 Reactor 链。
+}
+    /** 将摘要模型调用转换为带排队保护和超时监控的 Reactor 链。
      *
      * 提交步骤：1、记录排队起点；2、检查排队时长；
-     * 3、在线程池中执行同步模型调用。
+     * 3、在线程池中执行模型调用。
      */
-    public <T> Mono<T> submit(Callable<T> operation) {
+    public <T> Mono<T> submitReactive(Callable<T> operation) {
         long submittedNanos = System.nanoTime();
         return Mono.fromCallable(() -> execute(operation, submittedNanos)).subscribeOn(scheduler);
     }
 
-    /** 在线程池中同步执行模型调用，供普通 Agent 主循环使用。 */
+    /** 返回模型专用 Reactor 调度器，保证流式模型调用不运行在任务或请求线程。 */
+    public Scheduler scheduler() {
+        return scheduler;
+    }
+
+    /** 在线程池中执行模型调用，供 Agent 主循环使用。 */
     public <T> T submitAndWait(Callable<T> operation) {
         long submittedNanos = System.nanoTime();
         Future<T> future = executor.submit(() -> execute(operation, submittedNanos));
@@ -81,6 +86,24 @@ public class ModelExecutionScheduler implements AutoCloseable {
             future.cancel(true);
             Thread.currentThread().interrupt();
             throw new IllegalStateException("等待模型调用完成时被中断", exception);
+        } catch (ExecutionException exception) {
+            throw propagate(exception.getCause());
+        }
+    }
+
+    /** 在线程池中执行并限制等待时长，避免摘要模型异常时长期占用任务线程。 */
+    public <T> T submitAndWait(Callable<T> operation, Duration timeout) {
+        long submittedNanos = System.nanoTime();
+        Future<T> future = executor.submit(() -> execute(operation, submittedNanos));
+        try {
+            return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException exception) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("等待模型调用完成时被中断", exception);
+        } catch (TimeoutException exception) {
+            future.cancel(true);
+            throw new IllegalStateException("模型调用超时", exception);
         } catch (ExecutionException exception) {
             throw propagate(exception.getCause());
         }
@@ -119,7 +142,7 @@ public class ModelExecutionScheduler implements AutoCloseable {
         }
     }
 
-    /** 在线程池中执行同步摘要模型调用，并拒绝超过排队预算的任务。 */
+    /** 在线程池中执行摘要模型调用，并拒绝超过排队预算的任务。 */
     private <T> T execute(Callable<T> operation, long submittedNanos) throws Exception {
         long queueWaitNanos = System.nanoTime() - submittedNanos;
         queueWaitTimer.record(queueWaitNanos, TimeUnit.NANOSECONDS);
@@ -188,4 +211,5 @@ public class ModelExecutionScheduler implements AutoCloseable {
 
         private static final long serialVersionUID = 1L;
     }
+
 }

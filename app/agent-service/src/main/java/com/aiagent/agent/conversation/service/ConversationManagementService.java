@@ -32,7 +32,27 @@ public class ConversationManagementService {
     private final ConversationProperties infrastructureProperties;
 
     /** 1、生成会话 ID；2、写入可用会话；3、返回用户可见信息。 */
-    public Mono<ConversationResponse> createConversation(UserRequestContext userContext,
+    public Mono<ConversationResponse> createConversationReactive(UserRequestContext userContext,
+        CreateConversationRequest request) {
+        return databaseOperationExecutor.executeReactive(() -> {
+            LocalDateTime now = LocalDateTime.now();
+            ConversationEntity conversation = new ConversationEntity();
+            conversation.setId(UUID.randomUUID().toString());
+            conversation.setTenantId(userContext.tenantId());
+            conversation.setUserId(userContext.userId());
+            conversation.setTitle(normalizeTitle(request == null ? null : request.title()));
+            conversation.setStatus(ConversationStatus.ACTIVE.name());
+            conversation.setMode(normalizeMode(request == null ? null : request.mode()));
+            conversation.setNextSequence(1);
+            conversation.setCreatedAt(now);
+            conversation.setUpdatedAt(now);
+            conversationMapper.insertConversation(conversation);
+            return ConversationResponse.from(conversation);
+        });
+    }
+
+    /** 创建会话，事务只包含会话表写入。 */
+    public ConversationResponse createConversation(UserRequestContext userContext,
         CreateConversationRequest request) {
         return databaseOperationExecutor.execute(() -> {
             LocalDateTime now = LocalDateTime.now();
@@ -64,7 +84,19 @@ public class ConversationManagementService {
     }
 
     /** 1、校验更新内容；2、更新标题或归档状态；3、返回最新会话。 */
-    public Mono<ConversationResponse> updateConversation(UserRequestContext userContext,
+    public Mono<ConversationResponse> updateConversationReactive(UserRequestContext userContext,
+        String conversationId, UpdateConversationRequest request) {
+        return databaseOperationExecutor.executeReactive(() -> {
+            if (request == null || (request.title() == null && request.archived() == null)) {
+                throw AgentException.invalidRequest("至少提供 title 或 archived");
+            }
+            applyConversationUpdate(userContext, conversationId, request, LocalDateTime.now());
+            return ConversationResponse.from(getOwnedConversation(userContext, conversationId));
+        });
+    }
+
+    /** 更新会话标题或归档状态，并返回最新会话。 */
+    public ConversationResponse updateConversation(UserRequestContext userContext,
         String conversationId, UpdateConversationRequest request) {
         return databaseOperationExecutor.execute(() -> {
             if (request == null || (request.title() == null && request.archived() == null)) {
@@ -76,8 +108,8 @@ public class ConversationManagementService {
     }
 
     /** 1、确认会话当前没有执行任务；2、标记为已删除；3、保留恢复时间。 */
-    public Mono<Void> deleteConversation(UserRequestContext userContext, String conversationId) {
-        return databaseOperationExecutor.execute(() -> {
+    public Mono<Void> deleteConversationReactive(UserRequestContext userContext, String conversationId) {
+        return databaseOperationExecutor.executeReactive(() -> {
             int changed = conversationMapper.softDeleteConversation(conversationId,
                 userContext.tenantId(), userContext.userId(), LocalDateTime.now());
             requireSingleChange(changed, "会话不存在、已删除或正在执行任务");
@@ -85,9 +117,29 @@ public class ConversationManagementService {
         }).then();
     }
 
+    /** 软删除会话，数据库更新完成后由调用方清理 Redis 缓存。 */
+    public void deleteConversation(UserRequestContext userContext, String conversationId) {
+        databaseOperationExecutor.execute(() -> {
+            int changed = conversationMapper.softDeleteConversation(conversationId,
+                userContext.tenantId(), userContext.userId(), LocalDateTime.now());
+            requireSingleChange(changed, "会话不存在、已删除或正在执行任务");
+            return true;
+        });
+    }
+
     /** 1、确认会话属于当前用户；2、恢复为可用状态。 */
-    public Mono<ConversationResponse> restoreConversation(UserRequestContext userContext,
+    public Mono<ConversationResponse> restoreConversationReactive(UserRequestContext userContext,
         String conversationId) {
+        return databaseOperationExecutor.executeReactive(() -> {
+            int changed = conversationMapper.restoreConversation(conversationId,
+                userContext.tenantId(), userContext.userId(), LocalDateTime.now());
+            requireSingleChange(changed, "待恢复会话不存在");
+            return ConversationResponse.from(getOwnedConversation(userContext, conversationId));
+        });
+    }
+
+    /** 恢复软删除会话，并返回恢复后的会话。 */
+    public ConversationResponse restoreConversation(UserRequestContext userContext, String conversationId) {
         return databaseOperationExecutor.execute(() -> {
             int changed = conversationMapper.restoreConversation(conversationId,
                 userContext.tenantId(), userContext.userId(), LocalDateTime.now());
@@ -97,7 +149,15 @@ public class ConversationManagementService {
     }
 
     /** 1、计算删除数据保留时间；2、分批清理超过保留时间的会话。 */
-    public Mono<Integer> deleteConversationsPastRetention() {
+    public Mono<Integer> deleteConversationsPastRetentionReactive() {
+        LocalDateTime deleteBefore = LocalDateTime.now()
+            .minus(infrastructureProperties.getDeletedConversationRetention());
+        return databaseOperationExecutor.executeReactive(() ->
+            conversationMapper.deleteConversationsPastRetention(deleteBefore, 100));
+    }
+
+    /** 清理超过保留期的已删除会话，单批最多处理一百条。 */
+    public int deleteConversationsPastRetention() {
         LocalDateTime deleteBefore = LocalDateTime.now()
             .minus(infrastructureProperties.getDeletedConversationRetention());
         return databaseOperationExecutor.execute(() ->

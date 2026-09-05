@@ -3,16 +3,15 @@ package com.aiagent.agent.tool.internal;
 import com.aiagent.agent.problem.service.EvidenceLoopService;
 import com.aiagent.agent.task.enums.TaskOutcome;
 import com.aiagent.agent.tool.model.PreparedToolExecution;
+import com.aiagent.agent.tool.model.ToolCall;
+import com.aiagent.agent.tool.model.ToolDefinition;
 import com.aiagent.agent.tool.model.ToolErrorType;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
 import com.aiagent.agent.tool.model.ToolResultStatus;
+import com.aiagent.agent.tool.api.ToolRuntime;
 
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.ToolContext;
-import org.springframework.ai.tool.ToolCallback;
-import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 import tools.jackson.core.JacksonException;
@@ -31,46 +30,46 @@ import tools.jackson.databind.node.ObjectNode;
 public class AgentControlToolProvider {
 
     /** 固定内部工具名称，保证提示词、模型调用和历史数据保持兼容。 */
-    public static final String RECORD_POSSIBLE_RESON = "recordPossibleReson";
+    public static final String RECORD_POSSIBLE_REASON = "recordPossibleReason";
     public static final String UPDATE_POSSIBLE_REASON_STATUS = "updatePossibleReasonStatus";
-    public static final String RECORD_FINAL_REASON = "recordFinalReason";
-    public static final String SUBMIT_TASK_OUTCOME = "submitTaskOutcome";
+    public static final String RECORD_FINAL_REASON = ToolRuntime.RECORD_FINAL_REASON;
+    public static final String SUBMIT_TASK_OUTCOME = ToolRuntime.SUBMIT_TASK_OUTCOME;
 
     private final EvidenceLoopService evidenceLoopService;
     private final ObjectMapper objectMapper;
 
     /** 返回证据闭环需要的内部工具，供模型选择；外部 MCP 工具不能覆盖这些名称。 */
-    public List<ToolCallback> getTools() {
-        return List.of(callback(RECORD_POSSIBLE_RESON, "记录一个待验证的可能原因", possibleReasonSchema()),
-            callback(UPDATE_POSSIBLE_REASON_STATUS, "用证据更新可能原因状态", updateReasonSchema()),
-            callback(RECORD_FINAL_REASON, "在证据门禁通过后记录最终原因", finalReasonSchema()),
-            callback(SUBMIT_TASK_OUTCOME, "结束当前任务但不提交最终原因", taskOutcomeSchema()));
+    public List<ToolDefinition> getTools() {
+        return List.of(definition(RECORD_POSSIBLE_REASON, "记录一个待验证的可能原因", possibleReasonSchema()),
+            definition(UPDATE_POSSIBLE_REASON_STATUS, "用证据更新可能原因状态", updateReasonSchema()),
+            definition(RECORD_FINAL_REASON, "在证据门禁通过后记录最终原因", finalReasonSchema()),
+            definition(SUBMIT_TASK_OUTCOME, "结束当前任务但不提交最终原因", taskOutcomeSchema()));
     }
 
     /** 返回工具预算耗尽后仍允许使用的结束工具，保证任务可以按业务结果安全收敛。 */
-    public List<ToolCallback> getTerminalTools() {
-        return List.of(callback(RECORD_FINAL_REASON, "在证据门禁通过后记录最终原因", finalReasonSchema()),
-            callback(SUBMIT_TASK_OUTCOME, "结束当前任务但不提交最终原因", taskOutcomeSchema()));
+    public List<ToolDefinition> getTerminalTools() {
+        return List.of(definition(RECORD_FINAL_REASON, "在证据门禁通过后记录最终原因", finalReasonSchema()),
+            definition(SUBMIT_TASK_OUTCOME, "结束当前任务但不提交最终原因", taskOutcomeSchema()));
     }
 
     /** 判断工具是否由 Agent 内部处理，避免把内部状态重复登记为外部工具证据。 */
     public boolean isInternalTool(String toolName) {
-        return RECORD_POSSIBLE_RESON.equals(toolName) || UPDATE_POSSIBLE_REASON_STATUS.equals(toolName)
+        return RECORD_POSSIBLE_REASON.equals(toolName) || UPDATE_POSSIBLE_REASON_STATUS.equals(toolName)
             || RECORD_FINAL_REASON.equals(toolName) || SUBMIT_TASK_OUTCOME.equals(toolName);
     }
 
     /** 执行内部证据工具，并把处理结果统一转换为模型可以读取的工具结果。 */
-    public Mono<ToolExecutionResult> runTool(String taskId, String executorId, long executionVersion,
+    public Mono<ToolExecutionResult> runToolReactive(String taskId, String executorId, long executionVersion,
         int modelRound, PreparedToolExecution execution) {
-        AssistantMessage.ToolCall call = execution.toolCall();
-        return parseArguments(execution.argumentsJson())
+        ToolCall call = execution.toolCall();
+        return parseArgumentsReactive(execution.argumentsJson())
             .flatMap(arguments -> switch (call.name()) {
-                case RECORD_POSSIBLE_RESON -> evidenceLoopService.recordPossibleReson(taskId, executorId,
+                case RECORD_POSSIBLE_REASON -> evidenceLoopService.recordPossibleReasonReactive(taskId, executorId,
                     executionVersion, modelRound, arguments);
                 case UPDATE_POSSIBLE_REASON_STATUS ->
-                    evidenceLoopService.updatePossibleReasonStatus(taskId, executorId, executionVersion,
+                    evidenceLoopService.updatePossibleReasonStatusReactive(taskId, executorId, executionVersion,
                         modelRound, arguments);
-                case RECORD_FINAL_REASON -> evidenceLoopService.recordFinalReason(taskId, executorId,
+                case RECORD_FINAL_REASON -> evidenceLoopService.recordFinalReasonReactive(taskId, executorId,
                     executionVersion, arguments);
                 case SUBMIT_TASK_OUTCOME -> Mono.just(submitTaskOutcome(arguments));
                 default -> Mono.error(new IllegalArgumentException("未知内部工具"));
@@ -79,19 +78,19 @@ public class AgentControlToolProvider {
             .onErrorResume(exception -> Mono.just(createToolFailure(call, execution, exception)));
     }
 
-    /** 同步执行内部证据工具，供普通 Agent 主循环调用。 */
-    public ToolExecutionResult runToolSync(String taskId, String executorId, long executionVersion,
+    /** 执行内部证据工具，供 Agent 主循环调用。 */
+    public ToolExecutionResult runTool(String taskId, String executorId, long executionVersion,
         int modelRound, PreparedToolExecution execution) {
-        AssistantMessage.ToolCall call = execution.toolCall();
+        ToolCall call = execution.toolCall();
         try {
             JsonNode arguments = objectMapper.readTree(execution.argumentsJson() == null
                 ? "{}" : execution.argumentsJson());
             JsonNode result = switch (call.name()) {
-                case RECORD_POSSIBLE_RESON -> evidenceLoopService.recordPossibleResonSync(taskId, executorId,
+                case RECORD_POSSIBLE_REASON -> evidenceLoopService.recordPossibleReason(taskId, executorId,
                     executionVersion, modelRound, arguments);
-                case UPDATE_POSSIBLE_REASON_STATUS -> evidenceLoopService.updatePossibleReasonStatusSync(taskId,
+                case UPDATE_POSSIBLE_REASON_STATUS -> evidenceLoopService.updatePossibleReasonStatus(taskId,
                     executorId, executionVersion, modelRound, arguments);
-                case RECORD_FINAL_REASON -> evidenceLoopService.recordFinalReasonSync(taskId, executorId,
+                case RECORD_FINAL_REASON -> evidenceLoopService.recordFinalReason(taskId, executorId,
                     executionVersion, arguments);
                 case SUBMIT_TASK_OUTCOME -> submitTaskOutcome(arguments);
                 default -> throw new IllegalArgumentException("未知内部工具");
@@ -103,7 +102,7 @@ public class AgentControlToolProvider {
     }
 
     /** 根据业务接受状态生成工具终态，避免 accepted=false 被模型误认为执行成功。 */
-    private ToolExecutionResult createToolResult(AssistantMessage.ToolCall call,
+    private ToolExecutionResult createToolResult(ToolCall call,
         PreparedToolExecution execution, JsonNode result) {
         String description = result.path("description").asText("内部工具已处理请求");
         if (!result.path("accepted").asBoolean(false)) {
@@ -145,7 +144,7 @@ public class AgentControlToolProvider {
         return result;
     }
 
-    /** 将确认问题固定写入等待数据，避免可选扩展字段缺失导致任务在持久化阶段失败。 */
+    /** 将确认问题固定写入等待数据，避免可选扩展字段缺失导致持久化失败。 */
     private ObjectNode buildWaitingData(JsonNode arguments, String question) {
         JsonNode waitingData = arguments.get("waitingData");
         ObjectNode normalized = waitingData != null && waitingData.isObject()
@@ -164,7 +163,7 @@ public class AgentControlToolProvider {
     }
 
     /** 把参数错误和系统故障分别转换为工具失败结果，避免模型误判内部动作成功。 */
-    private ToolExecutionResult createToolFailure(AssistantMessage.ToolCall call,
+    private ToolExecutionResult createToolFailure(ToolCall call,
         PreparedToolExecution execution, Throwable exception) {
         if (exception instanceof IllegalArgumentException) {
             return ToolExecutionResult.remoteFailure(call.id(), call.name(), ToolResultStatus.REJECTED,
@@ -175,7 +174,7 @@ public class AgentControlToolProvider {
             .withCallDetails(execution.argumentsJson(), 0);
     }
 
-    private Mono<JsonNode> parseArguments(String arguments) {
+    private Mono<JsonNode> parseArgumentsReactive(String arguments) {
         try {
             return Mono.just(objectMapper.readTree(arguments == null ? "{}" : arguments));
         } catch (JacksonException exception) {
@@ -183,25 +182,8 @@ public class AgentControlToolProvider {
         }
     }
 
-    private ToolCallback callback(String name, String description, String schema) {
-        ToolDefinition definition = ToolDefinition.builder().name(name).description(description)
-            .inputSchema(schema).build();
-        return new ToolCallback() {
-            @Override
-            public ToolDefinition getToolDefinition() {
-                return definition;
-            }
-
-            @Override
-            public String call(String arguments) {
-                throw new UnsupportedOperationException("内部工具必须由 Agent 异步执行");
-            }
-
-            @Override
-            public String call(String arguments, ToolContext toolContext) {
-                throw new UnsupportedOperationException("内部工具必须由 Agent 异步执行");
-            }
-        };
+    private ToolDefinition definition(String name, String description, String schema) {
+        return new ToolDefinition(name, description, schema);
     }
 
     private String possibleReasonSchema() {

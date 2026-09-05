@@ -5,6 +5,8 @@ import com.aiagent.agent.common.user.UserRequestContext;
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
 import com.aiagent.agent.conversation.service.ConversationQueryService;
 import com.aiagent.agent.task.api.CreateTaskRequest;
+import com.aiagent.agent.task.api.TaskTimelineResponse;
+import com.aiagent.agent.config.task.AgentExecutionScheduler;
 import com.aiagent.agent.task.entity.AgentTaskEntity;
 import com.aiagent.agent.task.enums.TaskOutcome;
 import com.aiagent.agent.task.enums.TaskStatus;
@@ -12,31 +14,32 @@ import com.aiagent.agent.task.event.AgentTaskEvent;
 import com.aiagent.agent.task.event.AgentTaskEventType;
 import com.aiagent.agent.task.event.TaskEventService;
 import com.aiagent.agent.task.event.TaskStreamEvent;
+import com.aiagent.agent.task.event.TaskEventLivePublisher.TaskEventSubscription;
 import com.aiagent.agent.task.model.TaskStartResult;
+import com.aiagent.agent.task.model.TaskResult;
 
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
  * 负责排障任务的创建、事件流管理、断线续传和跨实例取消。
  *
- * <p>本类不负责构建模型上下文，也不负责运行 Agent 循环；后台执行统一交给
+ * <p>本类不负责构建模型上下文，也不负责运行 Agent 循环；任务执行统一交给
  * {@link AgentTaskRunner}，便于从任务执行入口直接阅读核心流程。</p>
  *
- * <p>新任务导航：startTask -> createNewTaskWithConversationLock ->
- * createTaskAndOpenEventStream -> openEventStreamAfterTaskCreation ->
- * AgentTaskRunner.runTask。</p>
+ * <p>新任务导航：AgentTaskController.startTask -> startTask -> createNewTask ->
+ * AgentTaskRunner.runTask -> AgentLoopService.runMainLoop。</p>
  */
 @Slf4j
 @Service
@@ -50,150 +53,157 @@ public class TaskLifecycleService {
     private final TaskCancellationService taskCancellationService;
     private final TaskEventService taskEventService;
     private final AgentTaskRunner agentTaskRunner;
-    private final ConcurrentMap<String, Disposable> localTaskExecutions = new ConcurrentHashMap<>();
+    private final AgentExecutionScheduler agentExecutionScheduler;
+    private final TaskExecutionRegistry taskExecutionRegistry;
 
     /**
-     * 功能：创建排障任务，并返回客户端可以持续读取的任务事件流。
-     * 输入：当前用户、会话编号、用户问题和幂等键。
-     * 输出：已有任务返回历史事件；新任务返回实时事件；参数或权限错误返回异常。
+     * 任务入口：完成任务创建，提交实际执行，并把事件交给事件监听器。
      *
-     * 执行步骤：1、按幂等键查找已有任务；2、已有任务直接恢复事件；
-     * 3、没有已有任务时申请会话锁并创建任务；4、返回任务事件流。
-     * 注意：本方法只负责任务生命周期和事件流，不负责构建 messages 或运行 Agent 循环。
-     * 为什么单独保留这一层：Controller 只负责接收请求，任务生命周期规则集中在这里，
-     * SSE 连接断开也不会影响后台任务继续执行。
+     * <p>执行步骤：1、按幂等键查询；2、申请会话锁并创建任务；
+     * 3、先订阅事件再提交主循环；4、事件终态后关闭事件监听。</p>
      */
-    public Flux<TaskStreamEvent> startTask(UserRequestContext userContext, String conversationId,
-        CreateTaskRequest request, String idempotencyKey) {
-        // 起点：先查幂等任务；终点：返回历史事件或新任务的实时事件流。
-        Mono<Optional<AgentTaskEntity>> existingTask = taskQueryService
-            .findExistingTask(userContext, conversationId, idempotencyKey);
-        return existingTask.flatMapMany(task -> resumeExistingTaskOrCreateNewTask(
-            task, userContext, conversationId, request, idempotencyKey));
+    public TaskEventSubscription startTask(UserRequestContext userContext, String conversationId,
+        CreateTaskRequest request, String idempotencyKey, Consumer<TaskStreamEvent> eventConsumer,
+        Consumer<Throwable> errorConsumer) {
+        try {
+            Optional<AgentTaskEntity> existingTask = taskQueryService.findExistingTask(userContext, conversationId, idempotencyKey);
+            if (existingTask.isPresent()) {
+                subscribeToTaskEvents(existingTask.get(), "0-0", eventConsumer, errorConsumer);
+                return null;
+            }
+            return createNewTask(userContext, conversationId, request, idempotencyKey, eventConsumer, errorConsumer);
+        } catch (Throwable exception) {
+            errorConsumer.accept(exception);
+            return null;
+        }
     }
 
-    /**
-     * 功能：根据任务编号恢复事件流，支持客户端断线后继续接收进度。
-     * 输入：当前用户、任务编号和客户端最后收到的事件编号。
-     * 输出：从指定事件之后开始的历史事件、实时事件或最终结果事件。
-     * 执行步骤：1、校验任务归属；2、检查任务事件状态；3、选择唯一事件来源并返回。
-     */
-    public Flux<TaskStreamEvent> resumeTaskEvents(UserRequestContext userContext, String taskId,
-        String lastEventId) {
-        // 起点：按权限查任务；换源：把任务换成历史事件、实时事件或最终结果事件。
-        Mono<AgentTaskEntity> ownedTask = taskQueryService.getOwnedTask(userContext, taskId);
-        return ownedTask.flatMapMany(task -> resumeKnownTaskEvents(task, lastEventId));
+    /** 断线续传入口：校验任务归属后把历史和实时事件交给事件监听器。 */
+    public void resumeTaskEvents(UserRequestContext userContext, String taskId, String lastEventId,
+        Consumer<TaskStreamEvent> eventConsumer, Consumer<Throwable> errorConsumer) {
+        try {
+            AgentTaskEntity task = taskQueryService.getOwnedTask(userContext, taskId);
+            resumeKnownTaskEventsReactive(task, lastEventId == null ? "0-0" : lastEventId)
+                .subscribe(eventConsumer, errorConsumer);
+        } catch (Throwable exception) {
+            errorConsumer.accept(exception);
+        }
     }
 
-    /**
-     * 功能：记录并广播任务取消请求，使当前执行实例尽快停止模型和工具调用。
-     * 输入：当前用户和任务编号。
-     * 输出：取消请求写入数据库并发送成功后完成；任务不存在或已结束时返回异常。
-     * 执行步骤：1、校验任务归属并记录取消状态；2、通知正在执行的实例；
-     * 3、由执行实例生成终止事件。
-     */
-    public Mono<Void> cancelTask(UserRequestContext userContext, String taskId) {
-        return taskPersistenceService.requestCancellation(userContext, taskId)
-            .then(taskCancellationService.sendCancellation(taskId));
-    }
-
-    /**
-     * 功能：获取会话级互斥锁并创建新任务。
-     * 输入：用户、会话、问题、幂等键和新生成的锁令牌。
-     * 输出：新任务的实时事件流；会话已有任务时返回冲突；创建异常时恢复原异常。
-     * 执行步骤：1、申请会话锁；2、锁成功后创建任务；
-     * 3、创建失败时释放锁并返回原异常。
-     */
-    private Flux<TaskStreamEvent> createNewTaskWithConversationLock(UserRequestContext userContext,
-        String conversationId,
-        CreateTaskRequest request, String idempotencyKey) {
+    /** 任务创建路径：锁成功后写入任务，并确保事件订阅先于主循环启动。 */
+    private TaskEventSubscription createNewTask(UserRequestContext userContext, String conversationId,
+        CreateTaskRequest request, String idempotencyKey, Consumer<TaskStreamEvent> eventConsumer,
+        Consumer<Throwable> errorConsumer) {
         String lockToken = UUID.randomUUID().toString();
-        // 起点：申请会话锁；换源：锁成功后创建任务；出口：任务事件流。
-        Mono<Boolean> lockResult = conversationTaskLockService
-            .tryLockConversation(userContext, conversationId, lockToken);
-        return lockResult.flatMapMany(locked -> createTaskAndOpenEventStream(
-            locked, userContext, conversationId, request, idempotencyKey, lockToken));
-    }
-
-    /**
-     * 功能：在已经获取会话锁的前提下创建任务并打开任务事件流。
-     * 输入：锁结果、用户请求、幂等键和锁令牌。
-     * 输出：复用任务的历史事件流，或新任务的实时事件流。
-     * 执行步骤：1、锁失败时返回会话冲突；2、锁成功时写入任务；
-     * 3、根据创建结果选择恢复或启动后台执行。
-     */
-    private Flux<TaskStreamEvent> createTaskAndOpenEventStream(boolean locked, UserRequestContext userContext,
-        String conversationId, CreateTaskRequest request, String idempotencyKey, String lockToken) {
+        boolean locked = conversationTaskLockService.tryLockConversation(userContext, conversationId, lockToken);
         if (!locked) {
-            return Flux.error(AgentException.conflict("该会话已有正在执行的任务"));
+            throw AgentException.conflict("该会话已有正在执行的任务");
         }
-        Mono<TaskStartResult> taskStartResult = taskPersistenceService
-            .createTask(userContext, conversationId, request, idempotencyKey)
-            .onErrorResume(exception -> releaseLockAfterTaskCreateFailure(
-                userContext, conversationId, lockToken, exception));
-        return taskStartResult.flatMapMany(result -> openEventStreamAfterTaskCreation(
-            userContext, result, lockToken));
-    }
-
-    /** 释放任务创建阶段占用的会话锁，并保留创建任务时的原始异常。 */
-    private Mono<TaskStartResult> releaseLockAfterTaskCreateFailure(UserRequestContext userContext,
-        String conversationId, String lockToken, Throwable exception) {
-        return conversationTaskLockService.releaseTaskLock(userContext, conversationId, lockToken)
-            .then(Mono.error(exception));
-    }
-
-    /**
-     * 功能：在“复用已有任务”和“创建新任务”之间做一次明确分流。
-     * 输入：幂等查询结果和新任务所需的请求信息。
-     * 输出：已有任务从事件起点恢复；没有已有任务则进入新任务创建流程。
-     * 执行步骤：1、判断查询结果；2、有结果时恢复事件；3、无结果时申请会话锁。
-     */
-    private Flux<TaskStreamEvent> resumeExistingTaskOrCreateNewTask(Optional<AgentTaskEntity> existingTask,
-        UserRequestContext userContext, String conversationId, CreateTaskRequest request,
-        String idempotencyKey) {
-        return existingTask.isPresent()
-            ? resumeKnownTaskEvents(existingTask.get(), "0-0")
-            : createNewTaskWithConversationLock(userContext, conversationId, request, idempotencyKey);
-    }
-
-    /**
-     * 功能：任务创建完成后选择事件流，并在新任务路径启动后台执行。
-     * 输入：任务创建结果和会话锁令牌。
-     * 输出：复用任务的历史事件，或新任务的实时事件流。
-     * 执行步骤：1、复用旧任务时释放本次锁；2、新任务先建立实时订阅；
-     * 3、订阅建立后启动后台执行。
-     * 为什么先订阅再启动：避免后台先写入首个事件，导致客户端建立连接时
-     * 错过任务开始事件。
-     */
-    private Flux<TaskStreamEvent> openEventStreamAfterTaskCreation(UserRequestContext userContext,
-        TaskStartResult taskStartResult, String lockToken) {
-        if (taskStartResult.existingTask()) {
-            return conversationTaskLockService.releaseTaskLock(userContext,
-                    taskStartResult.task().getConversationId(), lockToken)
-                .thenMany(resumeKnownTaskEvents(taskStartResult.task(), "0-0"));
+        TaskStartResult taskStartResult;
+        try {
+            taskStartResult = taskPersistenceService.createTask(userContext, conversationId, request, idempotencyKey);
+        } catch (Throwable exception) {
+            conversationTaskLockService.releaseTaskLock(userContext, conversationId, lockToken);
+            throw exception;
         }
-        return taskEventService.liveEvents(taskStartResult.task().getId())
-            // 先完成 SSE 订阅，再启动后台执行，避免任务首个事件早于连接建立而丢失。
-            .doOnSubscribe(ignored -> startTaskExecution(userContext, taskStartResult, lockToken))
-            .takeUntil(this::isTaskFinished);
+        return subscribeToNewTask(taskStartResult, userContext, lockToken, eventConsumer, errorConsumer);
     }
 
-    /**
-     * 功能：启动任务执行链但不等待执行结果，并保存本机取消引用。
-     * 输入：用户上下文、任务创建结果和会话锁令牌。
-     * 输出：无；任务执行异常会记录日志，任务终态由任务主链负责保存。
-     * 执行步骤：1、创建任务执行链；2、在允许订阅的边界启动；
-     * 3、保存可取消引用；4、结束时清理引用。
-     * 为什么不等待：SSE 只负责传递事件，任务执行必须与客户端连接解耦，
-     * 客户端断开后任务仍需继续收敛。
-     */
-    private void startTaskExecution(UserRequestContext userContext,
-        TaskStartResult taskStartResult, String lockToken) {
+    /** 新任务先注册事件订阅，再提交任务执行线程，避免首个任务事件丢失。 */
+    private TaskEventSubscription subscribeToNewTask(TaskStartResult taskStartResult,
+        UserRequestContext userContext,
+        String lockToken, Consumer<TaskStreamEvent> eventConsumer, Consumer<Throwable> errorConsumer) {
+        TaskEventSubscription subscription = taskEventService.subscribeLiveEvents(taskStartResult.task().getId(), eventConsumer);
+        try {
+            startTaskExecution(userContext, taskStartResult, lockToken, subscription, errorConsumer);
+            return subscription;
+        } catch (Throwable exception) {
+            handleTaskExecutionStartFailure(taskStartResult, userContext, lockToken, subscription, exception, errorConsumer);
+            throw exception;
+        }
+    }
+
+    /** 已存在任务直接接入历史或实时事件，不重复创建任务和用户消息。 */
+    private void subscribeToTaskEvents(AgentTaskEntity task, String lastEventId,
+        Consumer<TaskStreamEvent> eventConsumer, Consumer<Throwable> errorConsumer) {
+        resumeKnownTaskEventsReactive(task, lastEventId).subscribe(eventConsumer, errorConsumer);
+    }
+
+    /** 把任务提交到 Agent 专用线程池，客户端断开不会取消任务本身。 */
+    private void startTaskExecution(UserRequestContext userContext, TaskStartResult taskStartResult,
+        String lockToken, TaskEventSubscription subscription, Consumer<Throwable> errorConsumer) {
         String taskId = taskStartResult.task().getId();
-        Disposable taskExecution = agentTaskRunner.runTask(userContext, taskStartResult, lockToken)
-            .doFinally(signal -> localTaskExecutions.remove(taskId))
-            .subscribe(null, exception -> log.error("任务执行失败，taskId={}", taskId, exception));
-        localTaskExecutions.put(taskId, taskExecution);
+        AtomicBoolean startFailed = new AtomicBoolean();
+        Future<?> execution = agentExecutionScheduler.submit(
+            () -> runTaskOnExecutionThread(userContext, taskStartResult, lockToken, taskId),
+            exception -> {
+                startFailed.set(true);
+                handleTaskExecutionStartFailure(taskStartResult, userContext, lockToken,
+                    subscription, exception, errorConsumer);
+            });
+        taskExecutionRegistry.register(taskId, execution);
+        if (startFailed.get() || execution.isDone()) {
+            taskExecutionRegistry.remove(taskId, execution);
+        }
+    }
+
+    /**
+     * 在线程池执行任务，负责记录异常并清理引用；任务内部负责业务失败收敛。
+     *
+     * <p>为什么在这里统一清理：保证正常和异常退出都会移除本地执行引用，
+     * 避免取消和停机逻辑继续操作已结束任务。</p>
+     */
+    private void runTaskOnExecutionThread(UserRequestContext userContext, TaskStartResult taskStartResult,
+        String lockToken, String taskId) {
+        try {
+            agentTaskRunner.runTask(userContext, taskStartResult, lockToken);
+        } catch (Throwable exception) {
+            log.error("任务执行线程发生未处理异常，taskId={}", taskId, exception);
+        } finally {
+            taskExecutionRegistry.remove(taskId);
+        }
+    }
+
+    /** 线程池未能开始任务时保存失败终态并释放锁，避免任务永久停在 RUNNING。 */
+    private void handleTaskExecutionStartFailure(TaskStartResult taskStartResult,
+        UserRequestContext userContext, String lockToken, TaskEventSubscription subscription,
+        Throwable exception, Consumer<Throwable> errorConsumer) {
+        taskExecutionRegistry.remove(taskStartResult.task().getId());
+        log.warn("任务未能进入执行线程，taskId={}", taskStartResult.task().getId(), exception);
+        try {
+            AgentTaskEvent failed = AgentTaskEvent.taskFailed(taskStartResult.task().getId(),
+                "TASK_EXECUTION_REJECTED", "任务执行资源暂时繁忙，请稍后重试", null);
+            taskPersistenceService.finishTask(taskStartResult,
+                new TaskResult(TaskStatus.FAILED.name(), "", 0, failed.getErrorCode(), failed.getErrorMessage(),
+                    List.of()));
+            taskEventService.appendTerminalEvent(taskStartResult.task().getId(), failed);
+            subscription.close();
+        } catch (Throwable persistException) {
+            subscription.close();
+            log.error("任务启动失败结果保存异常，taskId={}",
+                taskStartResult.task().getId(), persistException);
+            errorConsumer.accept(persistException);
+        } finally {
+            try {
+                conversationTaskLockService.releaseTaskLock(userContext,
+                    taskStartResult.task().getConversationId(), lockToken);
+            } catch (RuntimeException releaseException) {
+                log.error("任务启动失败后释放会话锁异常，taskId={}",
+                    taskStartResult.task().getId(), releaseException);
+            }
+            taskExecutionRegistry.remove(taskStartResult.task().getId());
+        }
+    }
+
+    /** 取消入口：先写数据库，再发送跨实例通知。 */
+    public void cancelTask(UserRequestContext userContext, String taskId) {
+        taskPersistenceService.requestCancellation(userContext, taskId);
+        taskCancellationService.sendCancellation(taskId);
+    }
+
+    /** 时间线查询入口，返回普通对象。 */
+    public TaskTimelineResponse getTaskTimeline(UserRequestContext userContext, String taskId) {
+        return taskQueryService.getOwnedTaskTimeline(userContext, taskId);
     }
 
     /**
@@ -204,30 +214,32 @@ public class TaskLifecycleService {
      * @param lastEventId
      * @return
      */
-    private Flux<TaskStreamEvent> resumeKnownTaskEvents(AgentTaskEntity task, String lastEventId) {
-        Mono<Boolean> hasSavedEvents = taskEventService.hasSavedEvents(task.getId());
+    private Flux<TaskStreamEvent> resumeKnownTaskEventsReactive(AgentTaskEntity task, String lastEventId) {
+        Mono<Boolean> hasSavedEvents = taskEventService.hasSavedEventsReactive(task.getId());
         // 起点：检查 Redis 是否有事件；换源：实时通道、历史续传或
         // 数据库最终结果三选一。
-        return hasSavedEvents.flatMapMany(hasEvents -> chooseTaskEventSource(
-            task, lastEventId, hasEvents));
+        return hasSavedEvents.flatMapMany(hasEvents -> chooseTaskEventSourceReactive(task, lastEventId, hasEvents));
     }
 
     /** 按事件保存状态选择唯一事件来源，避免同一个 SSE 连接重复读取多条管道。 */
-    private Flux<TaskStreamEvent> chooseTaskEventSource(AgentTaskEntity task,
+    private Flux<TaskStreamEvent> chooseTaskEventSourceReactive(AgentTaskEntity task,
         String lastEventId, boolean hasSavedEvents) {
+        // 已结束任务直接重建终态事件，避免历史事件缺少终态时恢复流永久轮询。
+        if (!TaskStatus.RUNNING.name().equals(task.getStatus())) {
+            return createFinishedTaskEventReactive(task).flux();
+        }
         if (taskEventService.hasLiveEvents(task.getId())) {
-            return taskEventService.liveEvents(task.getId()).takeUntil(this::isTaskFinished);
+            return taskEventService.liveEventsReactive(task.getId()).takeUntil(this::isTaskFinished);
         }
         if (hasSavedEvents || TaskStatus.RUNNING.name().equals(task.getStatus())) {
-            return taskEventService.resumeEvents(task.getId(), lastEventId)
-                .takeUntil(this::isTaskFinished);
+            return taskEventService.resumeEventsReactive(task.getId(), lastEventId).takeUntil(this::isTaskFinished);
         }
-        return createFinishedTaskEvent(task).flux();
+        return createFinishedTaskEventReactive(task).flux();
     }
 
     /** 在任务事件缓存已清理时，根据数据库中的最终助手消息重建结束事件。 */
-    private Mono<TaskStreamEvent> createFinishedTaskEvent(AgentTaskEntity task) {
-        return conversationQueryService.findMessage(task.getConversationId(), task.getAssistantMessageId())
+    private Mono<TaskStreamEvent> createFinishedTaskEventReactive(AgentTaskEntity task) {
+        return conversationQueryService.findMessageReactive(task.getConversationId(), task.getAssistantMessageId())
             .map(optional -> {
             String answer = optional.map(ConversationMessageEntity::getContent).orElse("");
             AgentTaskEvent event = TaskStatus.COMPLETED.name().equals(task.getStatus())
@@ -276,8 +288,7 @@ public class TaskLifecycleService {
     /** 服务停机时取消本机任务订阅，未完成任务交由后续心跳恢复机制处理。 */
     @PreDestroy
     public void stopLocalTasks() {
-        localTaskExecutions.values().forEach(Disposable::dispose);
-        localTaskExecutions.clear();
+        taskExecutionRegistry.cancelAll();
     }
 
 }

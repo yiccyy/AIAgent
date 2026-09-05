@@ -1,10 +1,13 @@
 package com.aiagent.agent.model;
 
 import com.aiagent.agent.conversation.enums.ConversationMode;
+import com.aiagent.agent.llm.model.LlmMessage;
 import com.aiagent.agent.task.enums.TaskOutcome;
+import com.aiagent.agent.tool.model.ToolCall;
 import com.aiagent.agent.tool.model.ToolCallLimitTracker;
 import com.aiagent.agent.tool.model.ToolCallValidationResult;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
+import com.aiagent.agent.tool.model.ToolResult;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -12,10 +15,6 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.Getter;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.ToolResponseMessage;
 
 /**
  * 保存单次 Agent 任务的模型消息、工具次数限制和工具执行结果。
@@ -63,7 +62,7 @@ public class AgentExecutionContext {
     /** 保证多线程流事件只记录一次首个内容块。 */
     private final AtomicBoolean firstContentOutputLogged;
     /** 当前任务发送给模型的消息上下文。 */
-    private final List<Message> messages;
+    private final List<LlmMessage> messages;
     /** 当前任务已完成的工具结果，只在批次汇聚点追加。 */
     private final List<ToolExecutionResult> toolExecutions;
     @Getter
@@ -81,7 +80,7 @@ public class AgentExecutionContext {
      * 执行步骤：1、生成任务标识；2、保存请求开始时间；3、复制初始消息；
      * 4、初始化首字状态、工具执行结果和调用次数限制。
      */
-    public AgentExecutionContext(List<Message> initialMessages, long requestStartNanos,
+    public AgentExecutionContext(List<LlmMessage> initialMessages, long requestStartNanos,
         ToolCallLimitTracker toolCallLimitTracker) {
         this(UUID.randomUUID().toString(), null, null, null, initialMessages,
             null, null, 0, requestStartNanos, toolCallLimitTracker);
@@ -94,7 +93,7 @@ public class AgentExecutionContext {
      * 3、初始化首字状态、工具执行结果和调用次数限制。
      */
     public AgentExecutionContext(String taskId, String conversationId, Long userMessageId,
-        Long assistantMessageId, List<Message> initialMessages, long requestStartNanos,
+        Long assistantMessageId, List<LlmMessage> initialMessages, long requestStartNanos,
         ToolCallLimitTracker toolCallLimitTracker) {
         this(taskId, conversationId, userMessageId, assistantMessageId, initialMessages,
             null, null, 0, requestStartNanos, toolCallLimitTracker);
@@ -102,7 +101,7 @@ public class AgentExecutionContext {
 
     /** 创建带问题归属和执行权的上下文，保证 Harness 控制工具只能操作当前任务。 */
     public AgentExecutionContext(String taskId, String conversationId, Long userMessageId,
-        Long assistantMessageId, List<Message> initialMessages, String problemId, String executorId,
+        Long assistantMessageId, List<LlmMessage> initialMessages, String problemId, String executorId,
         long executionVersion, long requestStartNanos, ToolCallLimitTracker toolCallLimitTracker) {
         this(taskId, conversationId, userMessageId, assistantMessageId, initialMessages,
             ConversationMode.PROBLEM, problemId, executorId, executionVersion, requestStartNanos,
@@ -117,7 +116,7 @@ public class AgentExecutionContext {
      * 显式传入模式是因为知识答疑和问题排查的完成条件不同。
      */
     public AgentExecutionContext(String taskId, String conversationId, Long userMessageId,
-        Long assistantMessageId, List<Message> initialMessages, ConversationMode mode, String problemId,
+        Long assistantMessageId, List<LlmMessage> initialMessages, ConversationMode mode, String problemId,
         String executorId, long executionVersion, long requestStartNanos,
         ToolCallLimitTracker toolCallLimitTracker) {
         this.taskId = taskId;
@@ -150,7 +149,7 @@ public class AgentExecutionContext {
     }
 
     /** 返回只读模型消息视图，防止并发工具分支直接修改上下文。 */
-    public List<Message> getMessages() {
+    public List<LlmMessage> getMessages() {
         return List.copyOf(messages);
     }
 
@@ -160,18 +159,18 @@ public class AgentExecutionContext {
     }
 
     /** 保存完整助手消息并递增模型请求次数，供下一轮上下文和调用预算使用。 */
-    public void addModelMessage(AssistantMessage message) {
+    public void addModelMessage(LlmMessage message) {
         messages.add(message);
         modelRequestCount++;
     }
 
     /** 将整批工具响应追加到模型消息历史，作为下一轮推理输入。 */
-    public void addToolResponseMessage(ToolResponseMessage toolResponseMessage) {
-        messages.add(toolResponseMessage);
+    public void addToolResponseMessage(List<ToolResult> toolResults) {
+        messages.add(LlmMessage.tool(toolResults));
     }
 
     /** 在工具预算耗尽时追加系统约束，强制模型基于已有证据结束任务。 */
-    public void addSystemMessage(SystemMessage systemMessage) {
+    public void addSystemMessage(LlmMessage systemMessage) {
         messages.add(systemMessage);
     }
 
@@ -200,7 +199,7 @@ public class AgentExecutionContext {
      * 校验步骤：1、将模型请求的工具调用交给次数限制组件；
      * 2、返回每个调用的校验结果。
      */
-    public List<ToolCallValidationResult> evaluateToolCalls(List<AssistantMessage.ToolCall> toolCalls) {
+    public List<ToolCallValidationResult> evaluateToolCalls(List<ToolCall> toolCalls) {
         return toolCallLimitTracker.validate(toolCalls);
     }
 

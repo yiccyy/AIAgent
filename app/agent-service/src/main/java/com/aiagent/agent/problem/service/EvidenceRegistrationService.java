@@ -42,27 +42,27 @@ public class EvidenceRegistrationService {
      * 注册步骤：1、只处理成功工具结果；2、保存结构化证据；
      * 3、写入证据事件；4、重复通知返回已有证据 ID。
      */
-    public Mono<List<Long>> registerSuccessfulEvidence(String taskId, ToolExecutionResult result) {
-        return registerSuccessfulEvidence(taskId, null, 0, result);
+    public Mono<List<Long>> registerSuccessfulEvidenceReactive(String taskId, ToolExecutionResult result) {
+        return registerSuccessfulEvidenceReactive(taskId, null, 0, result);
     }
 
     /** 在任务执行权有效时，才允许为成功工具结果创建 Evidence。 */
-    public Mono<List<Long>> registerSuccessfulEvidence(String taskId, String executorId,
+    public Mono<List<Long>> registerSuccessfulEvidenceReactive(String taskId, String executorId,
         long executionVersion, ToolExecutionResult result) {
         if (!result.isSuccess() || result.getStatus() != ToolResultStatus.SUCCESS || result.getResult() == null) {
             return Mono.just(List.of());
         }
-        return databaseOperationExecutor.execute(() -> transactionTemplate.execute(status ->
+        return databaseOperationExecutor.executeReactive(() -> transactionTemplate.execute(status ->
             registerInTransaction(taskId, executorId, executionVersion, result)));
     }
 
-    /** 同步登记成功工具结果，供普通 Agent 主循环调用。 */
-    public List<Long> registerSuccessfulEvidenceSync(String taskId, String executorId,
+    /** 登记成功工具结果，供 Agent 主循环调用。 */
+    public List<Long> registerSuccessfulEvidence(String taskId, String executorId,
         long executionVersion, ToolExecutionResult result) {
         if (!result.isSuccess() || result.getStatus() != ToolResultStatus.SUCCESS || result.getResult() == null) {
             return List.of();
         }
-        return databaseOperationExecutor.executeSync(() -> transactionTemplate.execute(status ->
+        return databaseOperationExecutor.execute(() -> transactionTemplate.execute(status ->
             registerInTransaction(taskId, executorId, executionVersion, result)));
     }
 

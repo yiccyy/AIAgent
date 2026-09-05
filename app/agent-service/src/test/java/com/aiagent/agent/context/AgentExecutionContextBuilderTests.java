@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.ai.chat.messages.MessageType;
+import com.aiagent.agent.llm.model.LlmMessage;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import tools.jackson.databind.ObjectMapper;
@@ -57,17 +57,17 @@ class AgentExecutionContextBuilderTests {
             cacheMessage(3L, 3, "USER", "COMPLETED", "失败问题", false),
             cacheMessage(4L, 4, "ASSISTANT", "FAILED", "不完整回答", false)
         ), 2, "更早的已确认信息摘要", 0);
-        when(cacheService.loadRecentMessages(new UserRequestContext("tenant", "user"), "conversation"))
+        when(cacheService.loadRecentMessagesReactive(new UserRequestContext("tenant", "user"), "conversation"))
             .thenReturn(Mono.just(cacheData));
 
-        Mono<AgentExecutionContext> result = contextBuilder.buildContext(
+        Mono<AgentExecutionContext> result = contextBuilder.buildContextReactive(
             new UserRequestContext("tenant", "user"), taskStartResult);
 
         StepVerifier.create(result).assertNext(context -> {
-            assertThat(context.getMessages()).extracting(message -> message.getMessageType())
-                .containsExactly(MessageType.SYSTEM, MessageType.SYSTEM, MessageType.USER,
-                    MessageType.ASSISTANT, MessageType.USER);
-            assertThat(context.getMessages()).extracting(message -> message.getText())
+            assertThat(context.getMessages()).extracting(LlmMessage::role)
+                .containsExactly(LlmMessage.Role.SYSTEM, LlmMessage.Role.SYSTEM, LlmMessage.Role.USER,
+                    LlmMessage.Role.ASSISTANT, LlmMessage.Role.USER);
+            assertThat(context.getMessages()).extracting(LlmMessage::content)
                 .doesNotContain("失败问题", "不完整回答")
                 .endsWith("当前问题");
         }).verifyComplete();
@@ -90,20 +90,22 @@ class AgentExecutionContextBuilderTests {
             "未完成回答", false, "PENDING");
         ConversationMessageEntity completedAssistant = databaseMessage(3, "ASSISTANT",
             "历史回答", true, "COMPLETED");
-        when(cacheService.loadRecentMessages(any(UserRequestContext.class), eq("conversation")))
+        when(cacheService.loadRecentMessagesReactive(any(UserRequestContext.class), eq("conversation")))
             .thenReturn(Mono.just(ConversationCacheData.empty()));
-        when(queryService.listAllMessages("conversation"))
+        when(queryService.listAllMessagesReactive("conversation"))
             .thenReturn(Mono.just(List.of(completedUser, pendingAssistant, completedAssistant)));
-        when(queryService.findLatestSummary("conversation"))
+        when(queryService.findLatestSummaryReactive("conversation"))
             .thenReturn(Mono.just(Optional.empty()));
-        when(cacheService.rebuildCache(any(UserRequestContext.class), eq("conversation"), anyList(), isNull(), eq(0L)))
+        when(cacheService.rebuildCacheReactive(any(UserRequestContext.class), eq("conversation"), anyList(),
+            isNull(), eq(0L)))
             .thenReturn(Mono.empty());
 
-        StepVerifier.create(contextBuilder.buildContext(new UserRequestContext("tenant", "user"), taskStartResult))
+        StepVerifier.create(contextBuilder.buildContextReactive(new UserRequestContext("tenant", "user"),
+            taskStartResult))
             .expectNextCount(1).verifyComplete();
 
         ArgumentCaptor<List<ConversationCacheMessage>> messages = ArgumentCaptor.forClass(List.class);
-        verify(cacheService).rebuildCache(any(UserRequestContext.class), eq("conversation"), messages.capture(),
+        verify(cacheService).rebuildCacheReactive(any(UserRequestContext.class), eq("conversation"), messages.capture(),
             isNull(), eq(0L));
         assertThat(messages.getValue()).extracting(ConversationCacheMessage::content)
             .containsExactly("历史问题", "历史回答");

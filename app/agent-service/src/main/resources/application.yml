@@ -18,15 +18,6 @@ spring:
     # 系统提示词独立维护，主配置由配置中心统一下发。
     import: classpath:agent-prompt.yml
   ai:
-    # 百炼使用 OpenAI 兼容协议，openai 是 Spring AI 适配器类型。
-    model:
-      chat: openai
-    openai:
-      # API Key 由配置中心下发，并且必须与 Base URL 所在地域一致。
-      api-key: 'sk-e3a48206756848f7b57ca32598e9fb3b'
-      base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
-      chat:
-        model: qwen3.7-flash-2026-07-15
     mcp:
       client:
         enabled: true
@@ -57,10 +48,22 @@ mybatis:
     map-underscore-to-camel-case: true
 
 app:
+  llm:
+    # 模型提供方和连接参数统一在这里配置，切换后需要重启服务。
+    provider: qwen
+    # 生产环境通过 QWEN_API_KEY 或配置中心注入，禁止把密钥写入仓库。
+    api-key: 'sk-e3a48206756848f7b57ca32598e9fb3b'
+    base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    model: qwen3.7-flash
+    # 简单排障默认关闭思考模式；复杂任务后续可按策略动态开启。
+    thinking-enabled: false
+    # 只有动态策略升级到深度思考时使用，限制复杂分支的额外延迟。
+    deep-thinking-budget: 4096
+
   database-operation:
     # Hikari 最大连接数为 16，先限制为 8 个并发 MyBatis 操作，保留连接池余量。
     worker-count: 8
-    # 只保留两个工作波次的短时突发，避免 WebFlux 请求在实例内无界堆积。
+    # 只保留两个工作波次的短时突发，避免请求在实例内无界堆积。
     queue-capacity: 16
     # 超过 200 毫秒仍未开始的数据库任务已失去交互价值，直接失败并由上游返回服务繁忙。
     max-queue-wait: 200ms
@@ -78,7 +81,7 @@ app:
     recent-message-rounds: 12
     max-context-tokens: 24000
   task:
-    # Agent 主循环独立运行，避免同步等待模型和工具时占用 WebFlux 事件线程。
+    # Agent 主循环独立运行，避免同步等待模型和工具时占用请求线程。
     worker-count: 4
     queue-capacity: 8
     max-queue-wait: 200ms
@@ -105,6 +108,8 @@ app:
     queue-capacity: 8
     max-queue-wait: 200ms
     request-timeout: 30s
+    # 流式响应允许独立于摘要调用设置更长的上限，避免长回答被摘要超时误伤。
+    stream-timeout: 90s
     shutdown-timeout: 30s
 
   tool-call:

@@ -4,9 +4,13 @@ import com.aiagent.agent.config.properties.AppProperties.ToolCallProperties;
 import com.aiagent.agent.config.properties.AppProperties.McpToolRegistryProperties;
 import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.config.tool.McpToolDiscoveryScheduler;
-import com.aiagent.agent.tool.mcp.client.McpStructuredToolCallback;
+import com.aiagent.agent.tool.api.ToolInvocationTarget;
+import com.aiagent.agent.tool.mcp.client.McpToolExecutor;
+import com.aiagent.agent.tool.mcp.model.McpToolEntry;
 import com.aiagent.agent.tool.mcp.model.McpToolRegistrySnapshot;
 import com.aiagent.agent.tool.mcp.validation.ToolArgumentSchemaValidator;
+import com.aiagent.agent.tool.model.ToolCall;
+import com.aiagent.agent.tool.model.ToolDefinition;
 import com.aiagent.agent.tool.model.PreparedToolExecution;
 import com.aiagent.agent.tool.model.ToolCallValidationResult;
 import com.aiagent.agent.tool.model.ToolErrorType;
@@ -30,10 +34,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 import tools.jackson.core.JacksonException;
@@ -106,7 +109,7 @@ public class McpToolService {
 
     /** 获取步骤：1、优先读取本地快照；2、缺失或过期时合并并发刷新；
      * 3、将 MCP 故障转换为依赖失败。 */
-    public Mono<List<ToolCallback>> getAvailableTools() {
+    public Mono<List<ToolDefinition>> getAvailableToolsReactive() {
         return Mono.defer(() -> {
             McpToolRegistrySnapshot snapshot = toolRegistryCache.getIfPresent(TOOL_REGISTRY_CACHE_KEY);
             if (snapshot != null && !snapshot.isOlderThan(Instant.now(), registryProperties.getMaxStaleTime())) {
@@ -120,7 +123,7 @@ public class McpToolService {
             }
             Duration timeout = snapshot == null
                 ? registryProperties.getInitialLoadTimeout() : registryProperties.getRefreshTimeout();
-            return refreshToolSnapshot().timeout(timeout)
+            return refreshToolSnapshotReactive().timeout(timeout)
                 .map(McpToolRegistrySnapshot::getTools)
                 .onErrorMap(discoveryScheduler::isCapacityUnavailable,
                     exception -> AgentException.dependencyUnavailable("MCP 工具发现资源暂时繁忙", exception))
@@ -131,14 +134,14 @@ public class McpToolService {
 
     /** 刷新步骤：1、合并并发的 MCP 工具列表请求；2、校验后原子替换快照；
      * 3、失败时保留旧快照。 */
-    public Mono<McpToolRegistrySnapshot> refreshToolSnapshot() {
+    public Mono<McpToolRegistrySnapshot> refreshToolSnapshotReactive() {
         return Mono.defer(() -> {
             Mono<McpToolRegistrySnapshot> current = refreshingToolList.get();
             if (current != null) {
                 return current;
             }
             AtomicReference<Mono<McpToolRegistrySnapshot>> createdReference = new AtomicReference<>();
-            Mono<McpToolRegistrySnapshot> created = discoveryScheduler.submit(this::discoverAvailableTools)
+            Mono<McpToolRegistrySnapshot> created = discoveryScheduler.submitReactive(this::discoverAvailableTools)
                 .map(tools -> new McpToolRegistrySnapshot(tools, Instant.now()))
                 .doOnNext(snapshot -> {
                     toolRegistryCache.put(TOOL_REGISTRY_CACHE_KEY, snapshot);
@@ -151,7 +154,7 @@ public class McpToolService {
             if (refreshingToolList.compareAndSet(null, created)) {
                 return created;
             }
-            return refreshToolSnapshot();
+            return refreshToolSnapshotReactive();
         });
     }
 
@@ -160,17 +163,17 @@ public class McpToolService {
         toolRegistryCache.invalidate(TOOL_REGISTRY_CACHE_KEY);
     }
 
-    /** 兼容测试和低层调用，直接发现 MCP 工具；业务任务应使用 getAvailableTools()。 */
-    public List<ToolCallback> listAvailableTools() {
-        return discoverAvailableTools();
+    /** 直接发现 MCP 工具，业务任务应使用带缓存和刷新保护的工具列表入口。 */
+    public List<ToolDefinition> discoverTools() {
+        return discoverAvailableTools().stream().map(McpToolEntry::definition).toList();
     }
 
     /**
-     * 同步读取当前可用 MCP 工具，供普通 Agent 主循环使用。
+     * 读取当前可用 MCP 工具，供 Agent 主循环使用。
      *
      * <p>读取和刷新仍使用 MCP 工具发现专用线程池；主循环只看到普通的工具列表。</p>
      */
-    public synchronized List<ToolCallback> listAvailableToolsSync() {
+    public synchronized List<ToolDefinition> listAvailableTools() {
         McpToolRegistrySnapshot snapshot = toolRegistryCache.getIfPresent(TOOL_REGISTRY_CACHE_KEY);
         if (snapshot != null && !snapshot.isOlderThan(Instant.now(), registryProperties.getMaxStaleTime())) {
             cacheHitCounter.increment();
@@ -181,12 +184,31 @@ public class McpToolService {
         } else {
             staleSnapshotCounter.increment();
         }
+        long startedNanos = System.nanoTime();
+        log.info("MCP 工具发现开始，来源=同步主循环，快照状态={}", snapshot == null ? "MISS" : "STALE");
         try {
-            List<ToolCallback> tools = discoveryScheduler.submitAndWait(this::discoverAvailableTools);
+            List<McpToolEntry> tools = discoveryScheduler.submitAndWait(this::discoverAvailableTools);
             McpToolRegistrySnapshot refreshed = new McpToolRegistrySnapshot(tools, Instant.now());
             toolRegistryCache.put(TOOL_REGISTRY_CACHE_KEY, refreshed);
             refreshSuccessCounter.increment();
+            log.info("MCP 工具发现完成，来源=同步主循环，toolCount={}，elapsedMs={}", tools.size(), elapsedMillis(startedNanos));
             return refreshed.getTools();
+        } catch (RuntimeException exception) {
+            refreshFailureCounter.increment();
+            log.error("MCP 工具发现异常，来源=同步主循环，elapsedMs={}，exceptionType={}",
+                elapsedMillis(startedNanos), exception.getClass().getSimpleName(), exception);
+            throw exception;
+        }
+    }
+
+    /** 刷新 MCP 工具快照，供定时刷新器使用；失败时保留上一次成功快照。 */
+    public synchronized McpToolRegistrySnapshot refreshToolSnapshot() {
+        try {
+            List<McpToolEntry> tools = discoveryScheduler.submitAndWait(this::discoverAvailableTools);
+            McpToolRegistrySnapshot snapshot = new McpToolRegistrySnapshot(tools, Instant.now());
+            toolRegistryCache.put(TOOL_REGISTRY_CACHE_KEY, snapshot);
+            refreshSuccessCounter.increment();
+            return snapshot;
         } catch (RuntimeException exception) {
             refreshFailureCounter.increment();
             throw exception;
@@ -195,52 +217,90 @@ public class McpToolService {
 
     /** 发现步骤：1. 获取已配置的 MCP 客户端；2. 完成协议初始化；
      * 3. 读取并校验完整工具列表。 */
-    private List<ToolCallback> discoverAvailableTools() {
+    private List<McpToolEntry> discoverAvailableTools() {
+        long startedNanos = System.nanoTime();
         List<McpSyncClient> mcpClients = mcpClientsProvider.getIfAvailable(List::of);
         if (mcpClients.isEmpty()) {
             throw AgentException.dependencyUnavailable("没有可用的 MCP 客户端配置");
         }
         try {
             mcpClients.forEach(this::initializeMcpClientOnce);
-            List<ToolCallback> mcpTools = getMcpToolCallbacks(mcpClients);
+            List<McpToolEntry> mcpTools = getMcpToolEntries(mcpClients);
             // 工具重名属于工具列表级错误，必须在模型看到工具前拒绝，
             // 避免模型调用后无法回填对应结果。
             indexMcpToolsByName(mcpTools);
+            log.info("MCP 客户端工具列表读取完成，clientCount={}，toolCount={}，elapsedMs={}",
+                mcpClients.size(), mcpTools.size(), elapsedMillis(startedNanos));
             return List.copyOf(mcpTools);
         } catch (AgentException exception) {
+            log.warn("MCP 客户端工具列表读取失败，clientCount={}，elapsedMs={}，exceptionType={}",
+                mcpClients.size(), elapsedMillis(startedNanos), exception.getClass().getSimpleName(), exception);
             throw exception;
         } catch (RuntimeException exception) {
+            log.error("MCP 客户端工具列表读取异常，clientCount={}，elapsedMs={}，exceptionType={}",
+                mcpClients.size(), elapsedMillis(startedNanos), exception.getClass().getSimpleName(), exception);
             throw AgentException.dependencyUnavailable("连接 MCP 服务或读取工具列表失败", exception);
         }
     }
 
+    /** 计算工具发现耗时，避免系统时间调整影响首请求慢问题的判断。 */
+    private long elapsedMillis(long startedNanos) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
+    }
+
     /** 将模型调用转换为不可变计划，冻结工具、参数和工具定义，
      * 避免执行期间语义变化。 */
-    public List<PreparedToolExecution> prepareExecutions(List<ToolCallValidationResult> decisions,
-        List<ToolCallback> mcpTools) {
-        Map<String, ToolCallback> mcpToolsByName = indexMcpToolsByName(mcpTools);
+    public List<PreparedToolExecution> prepareExecutions(List<ToolCallValidationResult> decisions) {
+        McpToolRegistrySnapshot snapshot = toolRegistryCache.getIfPresent(TOOL_REGISTRY_CACHE_KEY);
+        if (snapshot == null) {
+            throw AgentException.dependencyUnavailable("MCP 工具快照不可用");
+        }
+        Map<String, McpToolEntry> mcpToolsByName = snapshot.getToolsByName();
         return decisions.stream().map(decision -> prepareExecution(decision, mcpToolsByName)).toList();
+    }
+
+    /**
+     * 保留 MCP 服务单元测试和迁移期调用的框架回调入口，转换后仍沿用统一领域
+     * 执行计划。
+     * 新业务代码应使用不携带 Spring AI 类型的 {@link #prepareExecutions(List)}。
+     */
+    public List<PreparedToolExecution> prepareExecutions(List<ToolCallValidationResult> decisions,
+        List<ToolCallback> callbacks) {
+        Map<String, McpToolEntry> toolsByName = new LinkedHashMap<>();
+        for (ToolCallback callback : callbacks) {
+            org.springframework.ai.tool.definition.ToolDefinition definition = callback.getToolDefinition();
+            ToolDefinition domainDefinition = new ToolDefinition(definition.name(), definition.description(),
+                definition.inputSchema());
+            ToolInvocationTarget target = (arguments, context) -> callback.call(arguments,
+                new ToolContext(context == null ? Map.of() : context));
+            McpToolEntry entry = new McpToolEntry(domainDefinition, target);
+            if (toolsByName.putIfAbsent(domainDefinition.name(), entry) != null) {
+                throw AgentException.dependencyUnavailable(
+                    "MCP 返回了重复的工具名称: " + domainDefinition.name());
+            }
+        }
+        return decisions.stream().map(decision -> prepareExecution(decision, toolsByName)).toList();
     }
 
     /** 执行已完成前置校验的 MCP 计划，并把成功、失败和未知结果统一返回给 Harness。 */
     public ToolExecutionResult executeTool(String taskId, PreparedToolExecution execution) {
-        AssistantMessage.ToolCall toolCall = execution.toolCall();
+        ToolCall toolCall = execution.toolCall();
         if (!execution.isExecutable()) {
             ToolErrorType rejectionType = execution.rejectionType();
             return buildErrorResult(toolCall, rejectionType, false, 0);
         }
-        return executeWithRetry(taskId, toolCall, execution.toolCallback(),
+        return executeWithRetry(taskId, toolCall, execution.invocationTarget(),
             execution.argumentsJson(), execution.schemaHash());
     }
 
     /** 完成工具存在性、参数和工具定义校验，决定调用是否可以进入远程执行阶段。 */
     private PreparedToolExecution prepareExecution(ToolCallValidationResult decision,
-        Map<String, ToolCallback> mcpToolsByName) {
-        AssistantMessage.ToolCall toolCall = decision.toolCall();
+        Map<String, McpToolEntry> mcpToolsByName) {
+        ToolCall toolCall = decision.toolCall();
         if (!decision.isAllowed()) {
             return PreparedToolExecution.rejected(toolCall, decision.rejectionType());
         }
-        ToolCallback mcpTool = mcpToolsByName.get(toolCall.name());
+        McpToolEntry mcpTool = mcpToolsByName.get(toolCall.name());
         if (mcpTool == null) {
             return PreparedToolExecution.rejected(toolCall, ToolErrorType.TOOL_NOT_FOUND);
         }
@@ -249,26 +309,28 @@ public class McpToolService {
         if (argumentsNode == null) {
             return PreparedToolExecution.rejected(toolCall, ToolErrorType.INVALID_ARGUMENTS);
         }
-        String schemaHash = schemaHashCalculator.calculate(mcpTool.getToolDefinition());
-        if (!argumentSchemaValidator.isValid(mcpTool.getToolDefinition(), schemaHash, argumentsNode)) {
+        String schemaHash = schemaHashCalculator.calculate(mcpTool.definition());
+        if (!argumentSchemaValidator.isValid(mcpTool.definition(), schemaHash, argumentsNode)) {
             return PreparedToolExecution.rejected(toolCall, ToolErrorType.INVALID_ARGUMENTS);
         }
-        return PreparedToolExecution.executable(toolCall, mcpTool, toolArguments, schemaHash);
+        return PreparedToolExecution.executable(toolCall, mcpTool.target(), toolArguments, schemaHash);
     }
 
     /** 从所有已初始化客户端读取完整工具列表，并保留结构化结果和原始工具名。 */
-    private List<ToolCallback> getMcpToolCallbacks(List<McpSyncClient> mcpClients) {
-        List<ToolCallback> callbacks = new ArrayList<>();
+    private List<McpToolEntry> getMcpToolEntries(List<McpSyncClient> mcpClients) {
+        List<McpToolEntry> entries = new ArrayList<>();
         for (McpSyncClient client : mcpClients) {
             String cursor = null;
             do {
                 var result = cursor == null ? client.listTools() : client.listTools(cursor);
-                result.tools().forEach(tool -> callbacks.add(
-                    new McpStructuredToolCallback(client, tool, objectMapper)));
+                result.tools().forEach(tool -> {
+                    McpToolExecutor target = new McpToolExecutor(client, tool, objectMapper);
+                    entries.add(new McpToolEntry(target.getDefinition(), target));
+                });
                 cursor = result.nextCursor();
             } while (cursor != null && !cursor.isBlank());
         }
-        return List.copyOf(callbacks);
+        return List.copyOf(entries);
     }
 
     /** 对单个 MCP 客户端做并发安全的惰性初始化，避免多个任务重复执行协议握手。 */
@@ -282,10 +344,10 @@ public class McpToolService {
     }
 
     /** 建立本轮工具名称索引，并在名称冲突时阻止模型拿到无法唯一定位的工具列表。 */
-    private Map<String, ToolCallback> indexMcpToolsByName(List<ToolCallback> mcpTools) {
-        Map<String, ToolCallback> mcpToolsByName = new LinkedHashMap<>();
-        for (ToolCallback mcpTool : mcpTools) {
-            String mcpToolName = mcpTool.getToolDefinition().name();
+    private Map<String, McpToolEntry> indexMcpToolsByName(List<McpToolEntry> mcpTools) {
+        Map<String, McpToolEntry> mcpToolsByName = new LinkedHashMap<>();
+        for (McpToolEntry mcpTool : mcpTools) {
+            String mcpToolName = mcpTool.definition().name();
             if (mcpToolsByName.putIfAbsent(mcpToolName, mcpTool) != null) {
                 throw AgentException.dependencyUnavailable("MCP 返回了重复的工具名称: " + mcpToolName);
             }
@@ -293,15 +355,14 @@ public class McpToolService {
         return Map.copyOf(mcpToolsByName);
     }
 
-    /** 调用同步 MCP 工具并只对明确的瞬时故障重试，避免不确定的副作用被重复触发。 */
-    private ToolExecutionResult executeWithRetry(String taskId, AssistantMessage.ToolCall toolCall,
-        ToolCallback mcpTool, String toolArguments, String schemaHash) {
+    /** 调用 MCP 工具并只对明确的瞬时故障重试，避免不确定的副作用被重复触发。 */
+    private ToolExecutionResult executeWithRetry(String taskId, ToolCall toolCall,
+        ToolInvocationTarget mcpTool, String toolArguments, String schemaHash) {
         ToolExecutionResult lastResult = null;
         for (int attempt = 1; attempt <= toolCallProperties.getMaxAttemptsPerCall(); attempt++) {
             long attemptStartNanos = System.nanoTime();
             try {
-                ToolContext toolContext = new ToolContext(Map.of("expectedSchemaHash", schemaHash));
-                String toolOutput = mcpTool.call(toolArguments, toolContext);
+                String toolOutput = mcpTool.invoke(toolArguments, Map.of("expectedSchemaHash", schemaHash));
                 ToolExecutionResult result = validateToolOutput(toolCall, attempt, toolOutput)
                     .withSchemaHash(schemaHash);
                 if (result.getStatus() == ToolResultStatus.REJECTED) {
@@ -331,7 +392,7 @@ public class McpToolService {
     }
 
     /** 校验 MCP 返回的统一结果协议，确保模型只能看到明确且大小受控的执行事实。 */
-    private ToolExecutionResult validateToolOutput(AssistantMessage.ToolCall toolCall, int attempt,
+    private ToolExecutionResult validateToolOutput(ToolCall toolCall, int attempt,
         String toolOutput) {
         if (toolOutput == null || toolOutput.isBlank()) {
             return buildErrorResult(toolCall, ToolErrorType.EMPTY_RESULT, false, attempt);
@@ -358,7 +419,7 @@ public class McpToolService {
     }
 
     /** 解析 MCP 三字段结果信封，并区分成功、失败和无法确认的远程执行状态。 */
-    private ToolExecutionResult parseStructuredResult(AssistantMessage.ToolCall toolCall, int attempt,
+    private ToolExecutionResult parseStructuredResult(ToolCall toolCall, int attempt,
         JsonNode envelope) {
         if (!hasValidEnvelope(envelope)) {
             return buildErrorResult(toolCall, ToolErrorType.INVALID_RESULT, false, attempt);
@@ -416,12 +477,12 @@ public class McpToolService {
     }
 
     /** 将重试等待被中断转换为安全的临时不可用结果，避免吞掉线程中断信号。 */
-    private ToolExecutionResult buildInterruptedResult(AssistantMessage.ToolCall toolCall, int attempt) {
+    private ToolExecutionResult buildInterruptedResult(ToolCall toolCall, int attempt) {
         return buildErrorResult(toolCall, ToolErrorType.TEMPORARY_UNAVAILABLE, false, attempt);
     }
 
     /** 创建带调用标识、工具名和重试属性的标准错误结果，供落库和模型回填使用。 */
-    private ToolExecutionResult buildErrorResult(AssistantMessage.ToolCall toolCall, ToolErrorType errorType,
+    private ToolExecutionResult buildErrorResult(ToolCall toolCall, ToolErrorType errorType,
         boolean retryable, int attempts) {
         return ToolExecutionResult.error(toolCall.id(), toolCall.name(), errorType, retryable, attempts);
     }

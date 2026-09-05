@@ -1,7 +1,7 @@
 package com.aiagent.agent.conversation.service;
 
 import com.aiagent.agent.config.properties.AppProperties.ConversationProperties;
-import com.aiagent.agent.client.ChatModelClient;
+import com.aiagent.agent.llm.Llm;
 import com.aiagent.agent.context.ContextTokenEstimator;
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
 import com.aiagent.agent.conversation.entity.ConversationSummaryEntity;
@@ -29,27 +29,27 @@ class ConversationSummaryServiceTests {
     @Test
     void shouldExtendPreviousBoundaryAndKeepLatestRoundVerbatim() {
         // 1、准备已有摘要和三轮消息；2、继续总结中间轮次；3、保留最后一轮原文。
-        ChatModelClient chatModelClient = mock(ChatModelClient.class);
+        Llm chatModelClient = mock(Llm.class);
         ConversationSummaryPersistenceService summaryPersistenceService =
             mock(ConversationSummaryPersistenceService.class);
         ConversationProperties properties = new ConversationProperties();
         properties.setRecentMessageRounds(1);
         properties.setMaxContextTokens(1024);
         ConversationSummaryEntity saved = summary("新摘要", 4);
-        when(chatModelClient.generateSummary(anyList())).thenReturn(Mono.just("新摘要"));
-        when(summaryPersistenceService.saveSummary(anyString(), anyString(), anyLong(), anyInt()))
+        when(chatModelClient.generateSummaryReactive(anyList())).thenReturn(Mono.just("新摘要"));
+        when(summaryPersistenceService.saveSummaryReactive(anyString(), anyString(), anyLong(), anyInt()))
             .thenReturn(Mono.just(saved));
         ConversationSummaryService service = new ConversationSummaryService(chatModelClient,
             summaryPersistenceService, properties, new ContextTokenEstimator());
 
-        ConversationSummaryResult result = service.summarizeForContext("conversation-a", messages(),
+        ConversationSummaryResult result = service.summarizeForContextReactive("conversation-a", messages(),
             summary("旧摘要", 2), "系统提示词", "当前问题").block();
 
         assertThat(result.lastSummarizedSequence()).isEqualTo(4);
         assertThat(result.summary()).isEqualTo("新摘要");
         assertThat(result.recentMessages()).extracting(ConversationMessageEntity::getSequenceNo)
             .containsExactly(5L, 6L);
-        verify(summaryPersistenceService).saveSummary("conversation-a", "新摘要", 4, 2);
+        verify(summaryPersistenceService).saveSummaryReactive("conversation-a", "新摘要", 4, 2);
     }
 
     /** 1、创建三轮成功消息；2、按会话顺序返回。 */

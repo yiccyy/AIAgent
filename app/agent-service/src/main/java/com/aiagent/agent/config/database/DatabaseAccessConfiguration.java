@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class DatabaseAccessConfiguration {
 
-    /** 创建 MyBatis 阻塞操作的独立执行资源，避免数据库访问阻塞 WebFlux 事件线程。
+    /** 创建 MyBatis 阻塞操作的独立执行资源，避免数据库访问占用业务线程。
      *
      * 创建步骤：1、读取重启生效的数据库线程池配置；
      * 2、创建独立、有界且可观测的执行器。

@@ -51,8 +51,8 @@ public class McpToolDiscoveryScheduler implements AutoCloseable {
         registerCapacityGauges(meterRegistry);
     }
 
-    /** 提交步骤：1、记录提交时间；2、在线程真正工作时检查排队时间；3、执行同步 MCP 工具列表读取。 */
-    public <T> Mono<T> submit(Callable<T> operation) {
+    /** 提交步骤：1、记录提交时间；2、在线程真正工作时检查排队时间；3、执行 MCP 工具列表读取。 */
+    public <T> Mono<T> submitReactive(Callable<T> operation) {
         long submittedNanos = System.nanoTime();
         return Mono.fromCallable(() -> {
             long queueWaitNanos = System.nanoTime() - submittedNanos;
@@ -65,7 +65,7 @@ public class McpToolDiscoveryScheduler implements AutoCloseable {
         }).subscribeOn(scheduler);
     }
 
-    /** 在线程池中同步执行工具发现，供普通 Agent 主循环读取工具列表。 */
+    /** 在线程池中执行工具发现，供 Agent 主循环读取工具列表。 */
     public <T> T submitAndWait(Callable<T> operation) {
         long submittedNanos = System.nanoTime();
         Future<T> future = executor.submit(() -> {

@@ -63,7 +63,16 @@ public class AgentTaskPersistenceService {
      * 创建步骤：1、检查重复请求；2、锁定会话并校验上一条消息；
      * 3、创建系统、用户和助手消息；4、创建任务并标记会话正在执行。
      */
-    public Mono<TaskStartResult> createTask(UserRequestContext userContext, String conversationId,
+    public Mono<TaskStartResult> createTaskReactive(UserRequestContext userContext, String conversationId,
+        CreateTaskRequest request, String idempotencyKey) {
+        validateTaskRequest(request, idempotencyKey);
+        return databaseOperationExecutor.executeReactive(() -> Objects.requireNonNull(
+            transactionTemplate.execute(status ->
+            createTaskInTransaction(userContext, conversationId, request, idempotencyKey))));
+    }
+
+    /** 创建任务；事务只包含本地数据库写入，外部调用均在事务外。 */
+    public TaskStartResult createTask(UserRequestContext userContext, String conversationId,
         CreateTaskRequest request, String idempotencyKey) {
         validateTaskRequest(request, idempotencyKey);
         return databaseOperationExecutor.execute(() -> Objects.requireNonNull(transactionTemplate.execute(status ->
@@ -76,17 +85,23 @@ public class AgentTaskPersistenceService {
      * 完成步骤：1、由工具生命周期服务保存工具记录；2、完成用户和助手消息；
      * 3、保存任务结果；4、清除会话的执行中标记。
      */
-    public Mono<Void> finishTask(TaskStartResult taskStartResult, TaskResult taskResult) {
-        return databaseOperationExecutor.execute(() -> {
+    public Mono<Void> finishTaskReactive(TaskStartResult taskStartResult, TaskResult taskResult) {
+        return databaseOperationExecutor.executeReactive(() -> {
             transactionTemplate.executeWithoutResult(status ->
                 finishTaskInTransaction(taskStartResult, taskResult, true));
             return true;
         }).then();
     }
 
+    /** 保存任务终态；外部模型、工具和缓存都在事务外完成。 */
+    public boolean finishTask(TaskStartResult taskStartResult, TaskResult taskResult) {
+        return databaseOperationExecutor.execute(() -> Boolean.TRUE.equals(transactionTemplate.execute(status ->
+            finishTaskInTransaction(taskStartResult, taskResult, true))));
+    }
+
     /** 1、确认任务属于当前用户；2、记录取消请求供执行实例检查。 */
-    public Mono<Void> requestCancellation(UserRequestContext userContext, String taskId) {
-        return databaseOperationExecutor.execute(() -> {
+    public Mono<Void> requestCancellationReactive(UserRequestContext userContext, String taskId) {
+        return databaseOperationExecutor.executeReactive(() -> {
             int changed = conversationMapper.requestTaskCancellation(taskId, userContext.tenantId(),
                 userContext.userId(), LocalDateTime.now());
             requireSingleChange(changed, "任务不存在或已经结束");
@@ -94,9 +109,19 @@ public class AgentTaskPersistenceService {
         }).then();
     }
 
+    /** 记录取消请求，供任务取消入口直接返回处理结果。 */
+    public void requestCancellation(UserRequestContext userContext, String taskId) {
+        databaseOperationExecutor.execute(() -> {
+            int changed = conversationMapper.requestTaskCancellation(taskId, userContext.tenantId(),
+                userContext.userId(), LocalDateTime.now());
+            requireSingleChange(changed, "任务不存在或已经结束");
+            return true;
+        });
+    }
+
     /** 1、计算新的心跳失效时间；2、只更新正在执行的任务。 */
-    public Mono<Boolean> refreshTaskHeartbeat(String taskId) {
-        return databaseOperationExecutor.execute(() -> {
+    public Mono<Boolean> refreshTaskHeartbeatReactive(String taskId) {
+        return databaseOperationExecutor.executeReactive(() -> {
             LocalDateTime now = LocalDateTime.now();
             return conversationMapper.refreshTaskHeartbeat(taskId,
                 now.plus(taskProperties.getHeartbeatTimeout()), now) == 1;
@@ -110,7 +135,16 @@ public class AgentTaskPersistenceService {
      * 执行步骤：1、计算新的心跳时间；2、在数据库中校验任务状态；
      * 3、成功更新当前执行实例并返回结果。
      */
-    public Mono<Boolean> tryGetTaskExecutionPermission(String taskId, String executorId) {
+    public Mono<Boolean> tryGetTaskExecutionPermissionReactive(String taskId, String executorId) {
+        return databaseOperationExecutor.executeReactive(() -> {
+            LocalDateTime now = LocalDateTime.now();
+            return conversationMapper.tryGetTaskExecutionPermission(taskId, executorId,
+                now.plus(taskProperties.getHeartbeatTimeout()), now) == 1;
+        });
+    }
+
+    /** 取得任务执行权，防止多实例同时调用同一任务。 */
+    public boolean tryGetTaskExecutionPermission(String taskId, String executorId) {
         return databaseOperationExecutor.execute(() -> {
             LocalDateTime now = LocalDateTime.now();
             return conversationMapper.tryGetTaskExecutionPermission(taskId, executorId,
@@ -119,7 +153,16 @@ public class AgentTaskPersistenceService {
     }
 
     /** 1、携带实例和执行版本；2、执行权失效时返回 false，阻止旧实例继续运行。 */
-    public Mono<Boolean> refreshTaskExecution(String taskId, String executorId, long executionVersion) {
+    public Mono<Boolean> refreshTaskExecutionReactive(String taskId, String executorId, long executionVersion) {
+        return databaseOperationExecutor.executeReactive(() -> {
+            LocalDateTime now = LocalDateTime.now();
+            return conversationMapper.refreshTaskExecution(taskId, executorId, executionVersion,
+                now.plus(taskProperties.getHeartbeatTimeout()), now) == 1;
+        });
+    }
+
+    /** 刷新任务执行权，返回 false 表示当前实例已失去继续写入资格。 */
+    public boolean refreshTaskExecution(String taskId, String executorId, long executionVersion) {
         return databaseOperationExecutor.execute(() -> {
             LocalDateTime now = LocalDateTime.now();
             return conversationMapper.refreshTaskExecution(taskId, executorId, executionVersion,
@@ -128,17 +171,17 @@ public class AgentTaskPersistenceService {
     }
 
     /** 1、保存当前部分回答；2、任务异常退出时仍可保留最近输出。 */
-    public Mono<Void> savePartialAnswer(String taskId, Long assistantMessageId, String content) {
-        return databaseOperationExecutor.execute(() -> {
+    public Mono<Void> savePartialAnswerReactive(String taskId, Long assistantMessageId, String content) {
+        return databaseOperationExecutor.executeReactive(() -> {
             conversationMapper.savePartialAssistantMessage(assistantMessageId, taskId, content);
             return true;
         }).then();
     }
 
     /** 1、事务内锁定任务；2、校验执行权；3、保存部分回答，阻止旧实例回写。 */
-    public Mono<Void> savePartialAnswer(String taskId, Long assistantMessageId, String content,
+    public Mono<Void> savePartialAnswerReactive(String taskId, Long assistantMessageId, String content,
         String executorId, long executionVersion) {
-        return databaseOperationExecutor.execute(() -> {
+        return databaseOperationExecutor.executeReactive(() -> {
             transactionTemplate.executeWithoutResult(status -> {
                 AgentTaskEntity task = conversationMapper.lockTask(taskId);
                 if (task == null || !TaskStatus.RUNNING.name().equals(task.getStatus())
@@ -152,12 +195,30 @@ public class AgentTaskPersistenceService {
         }).then();
     }
 
+    /** 保存部分回答，并在写入前再次校验执行权。 */
+    public void savePartialAnswer(String taskId, Long assistantMessageId, String content,
+        String executorId, long executionVersion) {
+        databaseOperationExecutor.execute(() -> {
+            transactionTemplate.executeWithoutResult(status -> {
+                AgentTaskEntity task = conversationMapper.lockTask(taskId);
+                if (task == null || !TaskStatus.RUNNING.name().equals(task.getStatus())
+                    || !executorId.equals(task.getCurrentExecutorId())
+                    || executionVersion != task.getExecutionVersion()) {
+                    throw AgentException.conflict("当前实例已经失去任务执行权");
+                }
+                conversationMapper.savePartialAssistantMessage(assistantMessageId, taskId, content);
+            });
+            return true;
+        });
+    }
+
     /**
      * 处理步骤：1、锁定疑似失联任务并再次确认；2、把任务和部分回答标记为失败；
      * 3、不让失败消息进入后续上下文；4、清除会话的执行中标记。
      */
-    public Mono<Boolean> failUnresponsiveTask(String taskId) {
-        return databaseOperationExecutor.execute(() -> Objects.requireNonNull(transactionTemplate.execute(status -> {
+    public Mono<Boolean> failUnresponsiveTaskReactive(String taskId) {
+        return databaseOperationExecutor.executeReactive(() -> Objects.requireNonNull(
+            transactionTemplate.execute(status -> {
             AgentTaskEntity task = conversationMapper.lockTask(taskId);
             if (!isUnresponsive(task)) {
                 return false;
@@ -173,10 +234,35 @@ public class AgentTaskPersistenceService {
         })));
     }
 
-    /** 1、检查任务是否仍在执行；2、检查心跳是否已经超过允许时间。 */
+    /** 收敛已失联任务，只有再次确认心跳过期才会修改任务终态。 */
+    public boolean failUnresponsiveTask(String taskId) {
+        return databaseOperationExecutor.execute(() -> Objects.requireNonNull(
+            transactionTemplate.execute(status -> {
+            AgentTaskEntity task = conversationMapper.lockTask(taskId);
+            if (!isUnresponsive(task)) {
+                return false;
+            }
+            ConversationMessageEntity assistant = conversationMapper.findMessage(
+                task.getConversationId(), task.getAssistantMessageId());
+            String partialAnswer = assistant == null ? "" : assistant.getContent();
+            TaskResult taskResult = new TaskResult(TaskStatus.INTERRUPTED.name(), partialAnswer,
+                task.getModelRequestCount(), "TASK_HEARTBEAT_TIMEOUT",
+                "任务执行实例已失联，请重新提交消息继续排查", List.of());
+            finishTaskInTransaction(TaskStartResult.created(task, null, null, null), taskResult, false);
+            return true;
+        })));
+    }
+
+    /** 1、检查任务是否仍在执行；2、检查执行租约是否已经超过允许时间；
+     * 3、兼容缺失截止时间的旧数据。 */
     private boolean isUnresponsive(AgentTaskEntity task) {
-        return task != null && TaskStatus.RUNNING.name().equals(task.getStatus())
-            && effectiveExecutionDeadline(task).isBefore(LocalDateTime.now());
+        if (task == null || !TaskStatus.RUNNING.name().equals(task.getStatus())) {
+            return false;
+        }
+        LocalDateTime deadline = effectiveExecutionDeadline(task);
+        // 运行中任务没有任何截止时间时无法证明仍持有执行权，必须进入失联收口，
+        // 避免永久 RUNNING。
+        return deadline == null || deadline.isBefore(LocalDateTime.now());
     }
 
     /**
@@ -244,12 +330,12 @@ public class AgentTaskPersistenceService {
      * 收敛步骤：1、锁定任务并校验执行权；2、收敛工具和 Problem；
      * 3、完成消息、任务和会话标记，全部在一个事务内提交。
      */
-    private void finishTaskInTransaction(TaskStartResult taskStartResult, TaskResult taskResult,
+    private boolean finishTaskInTransaction(TaskStartResult taskStartResult, TaskResult taskResult,
         boolean checkExecutor) {
         AgentTaskEntity task = taskStartResult.task();
         AgentTaskEntity currentTask = conversationMapper.lockTask(task.getId());
         if (currentTask == null || !TaskStatus.RUNNING.name().equals(currentTask.getStatus())) {
-            return;
+            return false;
         }
         validateFinishAuthority(task, currentTask, checkExecutor);
         validateTaskOutcome(currentTask, taskResult);
@@ -265,6 +351,7 @@ public class AgentTaskPersistenceService {
             taskResult.assistantContent(), toMessageStatus(taskResult.status()), succeeded, now);
         completeTask(currentTask, taskResult, checkExecutor, now);
         conversationMapper.clearActiveTask(currentTask.getConversationId(), currentTask.getId(), now);
+        return true;
     }
 
     /**

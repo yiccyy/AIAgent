@@ -1,7 +1,9 @@
 package com.aiagent.agent.client;
 
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import okhttp3.Interceptor;
 import okhttp3.MediaType;
 import okhttp3.Request;
@@ -18,6 +20,7 @@ import tools.jackson.databind.ObjectMapper;
  * 在 OpenAI SDK 解析前修正不规范的流式工具调用片段。
  */
 @RequiredArgsConstructor
+@Slf4j
 public final class OpenAiToolCallStreamInterceptor implements Interceptor {
 
     private static final String CHAT_COMPLETIONS_PATH = "/chat/completions";
@@ -32,13 +35,16 @@ public final class OpenAiToolCallStreamInterceptor implements Interceptor {
      */
     @Override
     public Response intercept(Chain chain) throws IOException {
+        long startedNanos = System.nanoTime();
         Response response = chain.proceed(chain.request());
         ResponseBody responseBody = response.body();
         if (responseBody == null || !isChatCompletionStream(chain.request(), responseBody)) {
             return response;
         }
+        log.info("模型 HTTP 响应头到达，path={}，status={}，elapsedMs={}",
+            chain.request().url().encodedPath(), response.code(), elapsedMillis(startedNanos));
         OpenAiToolCallSseNormalizer normalizer = new OpenAiToolCallSseNormalizer(objectMapper);
-        ResponseBody normalizedBody = new NormalizingResponseBody(responseBody, normalizer);
+        ResponseBody normalizedBody = new NormalizingResponseBody(responseBody, normalizer, System.nanoTime());
         return response.newBuilder().body(normalizedBody).build();
     }
 
@@ -59,9 +65,11 @@ public final class OpenAiToolCallStreamInterceptor implements Interceptor {
         private final BufferedSource normalizedSource;
 
         /** 1、保存原响应体；2、创建逐行处理后的响应数据源。 */
-        private NormalizingResponseBody(ResponseBody delegate, OpenAiToolCallSseNormalizer normalizer) {
+        private NormalizingResponseBody(ResponseBody delegate, OpenAiToolCallSseNormalizer normalizer,
+            long responseHeadersNanos) {
             this.delegate = delegate;
-            this.normalizedSource = Okio.buffer(new NormalizingSseSource(delegate.source(), normalizer));
+            this.normalizedSource = Okio.buffer(new NormalizingSseSource(delegate.source(), normalizer,
+                responseHeadersNanos));
         }
 
         /** 1、读取原响应媒体类型；2、保持对外协议不变。 */
@@ -91,11 +99,17 @@ public final class OpenAiToolCallStreamInterceptor implements Interceptor {
         private final BufferedSource upstream;
         private final OpenAiToolCallSseNormalizer normalizer;
         private final Buffer pendingBuffer = new Buffer();
+        private final long responseHeadersNanos;
+        private final AtomicBoolean firstDataLogged = new AtomicBoolean();
+        private final AtomicBoolean firstReasoningLogged = new AtomicBoolean();
+        private final AtomicBoolean firstToolCallLogged = new AtomicBoolean();
 
         /** 1、保存上游数据源；2、保存当前响应专用的片段处理器。 */
-        private NormalizingSseSource(BufferedSource upstream, OpenAiToolCallSseNormalizer normalizer) {
+        private NormalizingSseSource(BufferedSource upstream, OpenAiToolCallSseNormalizer normalizer,
+            long responseHeadersNanos) {
             this.upstream = upstream;
             this.normalizer = normalizer;
+            this.responseHeadersNanos = responseHeadersNanos;
         }
 
         /** 将上游 SSE 数据逐行转换为归一化输出，避免工具调用片段被拆散或重复传递。
@@ -113,6 +127,7 @@ public final class OpenAiToolCallStreamInterceptor implements Interceptor {
                 if (line == null) {
                     return -1;
                 }
+                logFirstStreamMilestones(line);
                 pendingBuffer.writeUtf8(normalizer.normalize(line));
                 pendingBuffer.writeByte('\n');
             }
@@ -130,5 +145,39 @@ public final class OpenAiToolCallStreamInterceptor implements Interceptor {
         public void close() throws IOException {
             upstream.close();
         }
+
+        /** 记录原始流关键节点，区分网络首包、模型思考和工具调用之间的耗时。 */
+        private void logFirstStreamMilestones(String line) {
+            if (!line.startsWith("data:")) {
+                return;
+            }
+            if (firstDataLogged.compareAndSet(false, true)) {
+                log.info("模型原始流首数据到达，elapsedSinceHeadersMs={}", elapsedSinceHeadersMillis());
+            }
+            if (containsNonEmptyReasoning(line) && firstReasoningLogged.compareAndSet(false, true)) {
+                log.info("模型原始流首思考片段到达，elapsedSinceHeadersMs={}",
+                    elapsedSinceHeadersMillis());
+            }
+            if (line.contains("\"tool_calls\"") && firstToolCallLogged.compareAndSet(false, true)) {
+                log.info("模型原始流首工具片段到达，elapsedSinceHeadersMs={}",
+                    elapsedSinceHeadersMillis());
+            }
+        }
+
+        /** 判断思考字段是否真的有内容，避免把首个空角色分片误记为思考开始。 */
+        private boolean containsNonEmptyReasoning(String line) {
+            return line.contains("\"reasoning_content\":\"")
+                && !line.contains("\"reasoning_content\":\"\"");
+        }
+
+        /** 计算响应头到当前流节点的单调时钟耗时。 */
+        private long elapsedSinceHeadersMillis() {
+            return elapsedMillis(responseHeadersNanos);
+        }
+    }
+
+    /** 计算 HTTP 请求阶段耗时，避免系统时间调整影响诊断结果。 */
+    private static long elapsedMillis(long startedNanos) {
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
     }
 }

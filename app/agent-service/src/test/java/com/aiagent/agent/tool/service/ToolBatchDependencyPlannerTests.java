@@ -1,6 +1,7 @@
 package com.aiagent.agent.tool.service;
 
 import com.aiagent.agent.tool.internal.AgentControlToolProvider;
+import com.aiagent.agent.tool.model.ToolCall;
 import com.aiagent.agent.tool.model.ToolCallValidationResult;
 import com.aiagent.agent.tool.model.ToolErrorType;
 
@@ -8,7 +9,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.messages.AssistantMessage;
 
 /**
  * 验证入口服务定位形成模型轮次屏障，同时不影响普通独立工具并行计划。
@@ -53,7 +53,7 @@ class ToolBatchDependencyPlannerTests {
         });
     }
 
-    private AssistantMessage.ToolCall toolCall(String id, String name) {
-        return new AssistantMessage.ToolCall(id, "function", name, "{}");
+    private ToolCall toolCall(String id, String name) {
+        return new ToolCall(id, "function", name, "{}");
     }
 }

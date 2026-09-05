@@ -30,7 +30,7 @@ class ModelExecutionSchedulerTests {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         scheduler = createScheduler(1, 0, Duration.ofSeconds(1));
-        Mono<String> running = scheduler.submit(() -> {
+        Mono<String> running = scheduler.submitReactive(() -> {
             started.countDown();
             release.await(1, TimeUnit.SECONDS);
             return "running";
@@ -38,7 +38,7 @@ class ModelExecutionSchedulerTests {
         running.subscribe();
         assertThat(started.await(1, TimeUnit.SECONDS)).isTrue();
 
-        Mono<String> rejected = scheduler.submit(() -> "rejected");
+        Mono<String> rejected = scheduler.submitReactive(() -> "rejected");
 
         StepVerifier.create(rejected)
             .expectErrorMatches(scheduler::isRejected)
@@ -51,14 +51,14 @@ class ModelExecutionSchedulerTests {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         scheduler = createScheduler(1, 1, Duration.ofMillis(200));
-        scheduler.submit(() -> {
+        scheduler.submitReactive(() -> {
             started.countDown();
             release.await(1, TimeUnit.SECONDS);
             return "running";
         }).subscribe();
         assertThat(started.await(1, TimeUnit.SECONDS)).isTrue();
 
-        Mono<String> queued = scheduler.submit(() -> "queued");
+        Mono<String> queued = scheduler.submitReactive(() -> "queued");
         TimeUnit.MILLISECONDS.sleep(250);
         release.countDown();
         StepVerifier.create(queued)

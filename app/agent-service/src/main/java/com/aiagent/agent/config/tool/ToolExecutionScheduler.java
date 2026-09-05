@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 使用固定工作线程、有界队列和 AbortPolicy 隔离同步工具调用。
+ * 使用固定工作线程、有界队列和 AbortPolicy 隔离工具调用。
  */
 @Slf4j
 public class ToolExecutionScheduler implements AutoCloseable {
@@ -37,7 +37,7 @@ public class ToolExecutionScheduler implements AutoCloseable {
     private final Map<String, ToolExecutionScheduler> categorySchedulers;
     private final String poolName;
 
-    /** 创建按工具类型隔离的同步调用资源，避免不同下游查询相互占满线程和队列。 */
+    /** 创建按工具类型隔离的调用资源，避免不同下游查询相互占满线程和队列。 */
     public ToolExecutionScheduler(ToolExecutionProperties properties, MeterRegistry meterRegistry) {
         this.categorySchedulers = Map.of(
             "log", new ToolExecutionScheduler(properties, meterRegistry, "log"),

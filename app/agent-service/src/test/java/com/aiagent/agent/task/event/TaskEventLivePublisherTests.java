@@ -18,7 +18,7 @@ class TaskEventLivePublisherTests {
         TaskStreamEvent started = event("1-0", AgentTaskEvent.taskStarted("task-1"));
         TaskStreamEvent completed = event("2-0", AgentTaskEvent.taskCompleted("task-1", "完成", 1, List.of()));
 
-        Flux<TaskStreamEvent> liveEvents = publisher.subscribe("task-1");
+        Flux<TaskStreamEvent> liveEvents = publisher.subscribeReactive("task-1");
 
         StepVerifier.create(liveEvents)
             .then(() -> publisher.publish(started))
@@ -35,7 +35,7 @@ class TaskEventLivePublisherTests {
         TaskEventLivePublisher publisher = new TaskEventLivePublisher();
         TaskStreamEvent started = event("1-0", AgentTaskEvent.taskStarted("task-2"));
 
-        Flux<TaskStreamEvent> liveEvents = publisher.subscribe("task-2");
+        Flux<TaskStreamEvent> liveEvents = publisher.subscribeReactive("task-2");
         publisher.publish(started);
 
         StepVerifier.create(liveEvents)
@@ -60,8 +60,8 @@ class TaskEventLivePublisherTests {
         TaskStreamEvent started = event("1-0", AgentTaskEvent.taskStarted("task-4"));
         TaskStreamEvent content = event("2-0", AgentTaskEvent.contentDelta("task-4", "增量"));
         TaskStreamEvent failed = event("3-0", AgentTaskEvent.taskFailed("task-4", "FAILED", "测试失败"));
-        Flux<TaskStreamEvent> firstConnection = publisher.subscribe("task-4");
-        Flux<TaskStreamEvent> secondConnection = publisher.subscribe("task-4");
+        Flux<TaskStreamEvent> firstConnection = publisher.subscribeReactive("task-4");
+        Flux<TaskStreamEvent> secondConnection = publisher.subscribeReactive("task-4");
 
         publisher.publish(started);
         publisher.publish(content);

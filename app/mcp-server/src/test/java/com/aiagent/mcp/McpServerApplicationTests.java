@@ -48,10 +48,29 @@ class McpServerApplicationTests {
             .map(specification -> specification.tool().name()).collect(java.util.stream.Collectors.toSet());
 
         assertThat(toolNames).containsExactlyInAnyOrder(
-            "rag.search_knowledge", "findServiceEntry", "mcp_service_echo", "getCurrentTime", "calculateTimeRange",
+            "rag.search_knowledge", "findServiceEntry", "getCurrentTime", "calculateTimeRange",
             "query_log", "query_trace_id_by_condition", "query_app_list_by_tracelog", "query_log_list_by_tracelog",
             "query_navigator_rate_limit_rules", "query_redis_cluster_by_app_id", "query_redis_value_by_redis_key",
             "query_moni", "query_moni_http", "query_service_release_history", "query_paladin_config");
+    }
+
+    @Test
+    void shouldExposeGrayToolAfterAllInstancesAreUpgraded() {
+        // 1、验证新代码上线但 gray 未开放时工具不可见；2、开放 gray；
+        // 3、验证回收 gray 后恢复稳定列表。
+        assertThat(toolNames()).doesNotContain("mcp_service_echo");
+
+        try {
+            publicationService.refresh(Set.of("stable", "gray"));
+            assertThat(toolNames()).contains("mcp_service_echo");
+
+            // 下一次代码发布将工具分组改为 stable，此处收敛配置，模拟最终稳定状态。
+            publicationService.refresh(Set.of("stable"));
+            assertThat(toolNames()).doesNotContain("mcp_service_echo");
+        } finally {
+            // 测试结束时恢复默认发布状态，避免同一 Spring 上下文中的其他测试互相影响。
+            publicationService.refresh(Set.of("stable"));
+        }
     }
 
     @Test
@@ -100,6 +119,12 @@ class McpServerApplicationTests {
     private JsonNode schemaOf(String toolName) throws Exception {
         McpStatelessServerFeatures.SyncToolSpecification specification = requiredSpecification(toolName);
         return objectMapper.readTree(objectMapper.writeValueAsString(specification.tool().inputSchema()));
+    }
+
+    /** 读取当前发布服务实际暴露的工具名称，统一测试 tools/list 的可见性。 */
+    private Set<String> toolNames() {
+        return publicationService.initialSpecifications().stream()
+            .map(specification -> specification.tool().name()).collect(java.util.stream.Collectors.toSet());
     }
 
     private McpStatelessServerFeatures.SyncToolSpecification requiredSpecification(String toolName) {

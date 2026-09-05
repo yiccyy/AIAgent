@@ -18,12 +18,12 @@ public class FinalReasonGateService {
     private final DatabaseOperationExecutor databaseOperationExecutor;
 
     /** 查询数据库中的最终原因状态，决定排障任务是否允许正常提交最终回答。 */
-    public Mono<Boolean> hasAcceptedFinalReason(String taskId) {
-        return databaseOperationExecutor.execute(() -> conversationMapper.hasAcceptedFinalReason(taskId));
+    public Mono<Boolean> hasAcceptedFinalReasonReactive(String taskId) {
+        return databaseOperationExecutor.executeReactive(() -> conversationMapper.hasAcceptedFinalReason(taskId));
     }
 
-    /** 同步查询最终原因门禁，供普通 Agent 主循环判断是否允许结束任务。 */
-    public boolean hasAcceptedFinalReasonSync(String taskId) {
-        return databaseOperationExecutor.executeSync(() -> conversationMapper.hasAcceptedFinalReason(taskId));
+    /** 查询最终原因门禁，供 Agent 主循环判断是否允许结束任务。 */
+    public boolean hasAcceptedFinalReason(String taskId) {
+        return databaseOperationExecutor.execute(() -> conversationMapper.hasAcceptedFinalReason(taskId));
     }
 }

@@ -31,7 +31,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 查询后台排障任务及其取消状态。
+ * 查询排障任务及其取消状态。
  */
 @Service
 @RequiredArgsConstructor
@@ -43,8 +43,8 @@ public class AgentTaskQueryService {
     private final ObjectMapper objectMapper;
 
     /** 1、按当前用户查询任务；2、不存在时返回未找到。 */
-    public Mono<AgentTaskEntity> getOwnedTask(UserRequestContext userContext, String taskId) {
-        return databaseOperationExecutor.execute(() -> {
+    public Mono<AgentTaskEntity> getOwnedTaskReactive(UserRequestContext userContext, String taskId) {
+        return databaseOperationExecutor.executeReactive(() -> {
             AgentTaskEntity task = conversationMapper.findTask(
                 taskId, userContext.tenantId(), userContext.userId());
             if (task == null) {
@@ -54,13 +54,33 @@ public class AgentTaskQueryService {
         });
     }
 
-    /** 1、确认会话属于当前用户；2、按重复请求标识查询已有任务。 */
-    public Mono<Optional<AgentTaskEntity>> findExistingTask(UserRequestContext userContext,
-        String conversationId, String idempotencyKey) {
+    /** 读取当前用户拥有的任务，供事件续传入口使用。 */
+    public AgentTaskEntity getOwnedTask(UserRequestContext userContext, String taskId) {
         return databaseOperationExecutor.execute(() -> {
+            AgentTaskEntity task = conversationMapper.findTask(taskId, userContext.tenantId(), userContext.userId());
+            if (task == null) {
+                throw AgentException.notFound("任务不存在");
+            }
+            return task;
+        });
+    }
+
+    /** 1、确认会话属于当前用户；2、按重复请求标识查询已有任务。 */
+    public Mono<Optional<AgentTaskEntity>> findExistingTaskReactive(UserRequestContext userContext,
+        String conversationId, String idempotencyKey) {
+        return databaseOperationExecutor.executeReactive(() -> {
             ensureConversationOwner(userContext, conversationId);
             return Optional.ofNullable(conversationMapper.findTaskByIdempotency(
                 conversationId, idempotencyKey));
+        });
+    }
+
+    /** 按幂等键查询任务，保证同一请求不会重复创建任务。 */
+    public Optional<AgentTaskEntity> findExistingTask(UserRequestContext userContext,
+        String conversationId, String idempotencyKey) {
+        return databaseOperationExecutor.execute(() -> {
+            ensureConversationOwner(userContext, conversationId);
+            return Optional.ofNullable(conversationMapper.findTaskByIdempotency(conversationId, idempotencyKey));
         });
     }
 
@@ -71,7 +91,26 @@ public class AgentTaskQueryService {
      * 3、按 taskId 汇总阶段并计算耗时。
      * 为什么批量读取：历史消息会关联多轮任务，逐任务查询会造成 N+1 数据库访问。
      */
-    public Mono<List<TaskSummaryResponse>> listOwnedTaskSummaries(UserRequestContext userContext,
+    public Mono<List<TaskSummaryResponse>> listOwnedTaskSummariesReactive(UserRequestContext userContext,
+        String conversationId, int limit) {
+        int safeLimit = Math.min(Math.max(limit, 1), 200);
+        return databaseOperationExecutor.executeReactive(() -> {
+            ensureConversationOwner(userContext, conversationId);
+            List<AgentTaskEntity> tasks = List.copyOf(conversationMapper.listTasks(
+                conversationId, userContext.tenantId(), userContext.userId(), safeLimit));
+            if (tasks.isEmpty()) {
+                return List.of();
+            }
+            List<String> taskIds = tasks.stream().map(AgentTaskEntity::getId).toList();
+            Map<String, List<String>> stagesByTask = collectStages(conversationMapper.listTaskEvents(taskIds));
+            LocalDateTime now = LocalDateTime.now();
+            return tasks.stream().map(task -> TaskSummaryResponse.from(task,
+                stagesByTask.getOrDefault(task.getId(), List.of()), now)).toList();
+        });
+    }
+
+    /** 读取会话内任务摘要，批量读取事件避免 N+1 查询。 */
+    public List<TaskSummaryResponse> listOwnedTaskSummaries(UserRequestContext userContext,
         String conversationId, int limit) {
         int safeLimit = Math.min(Math.max(limit, 1), 200);
         return databaseOperationExecutor.execute(() -> {
@@ -92,11 +131,12 @@ public class AgentTaskQueryService {
     /**
      * 查询单个任务的用户展示时间线。
      *
-     * 执行步骤：1、校验任务所有权；2、批量读取事件、工具和证据；3、在内存中按阶段聚合；
-     * 4、只返回安全摘要。为什么按需查询：会话列表只需要耗时摘要，展开某一轮时才需要工具详情。
+     * 执行步骤：1、校验任务所有权；2、批量读取事件、工具和证据；
+     * 3、在内存中按阶段聚合；4、只返回安全摘要。
+     * 为什么按需查询：会话列表只需要耗时摘要，展开时才读取工具详情。
      */
-    public Mono<TaskTimelineResponse> getOwnedTaskTimeline(UserRequestContext userContext, String taskId) {
-        return databaseOperationExecutor.execute(() -> {
+    public Mono<TaskTimelineResponse> getOwnedTaskTimelineReactive(UserRequestContext userContext, String taskId) {
+        return databaseOperationExecutor.executeReactive(() -> {
             AgentTaskEntity task = conversationMapper.findTask(
                 taskId, userContext.tenantId(), userContext.userId());
             if (task == null) {
@@ -109,14 +149,40 @@ public class AgentTaskQueryService {
         });
     }
 
-    /** 1、查询心跳超时的任务；2、限制每批最多一百条。 */
-    public Mono<List<AgentTaskEntity>> findUnresponsiveTasks() {
+    /** 读取任务时间线，返回内容与兼容接口保持一致。 */
+    public TaskTimelineResponse getOwnedTaskTimeline(UserRequestContext userContext, String taskId) {
+        return databaseOperationExecutor.execute(() -> {
+            AgentTaskEntity task = conversationMapper.findTask(taskId, userContext.tenantId(), userContext.userId());
+            if (task == null) {
+                throw AgentException.notFound("任务不存在");
+            }
+            List<AgentEventEntity> events = conversationMapper.listTaskEvents(List.of(taskId));
+            List<ToolExecutionEntity> tools = conversationMapper.listToolExecutions(taskId);
+            List<EvidenceEntity> evidence = conversationMapper.listEvidence(taskId);
+            return buildTimeline(task, events, tools, evidence, LocalDateTime.now());
+        });
+    }
+
+    /** 1、查询心跳或执行租约超时的任务；2、限制每批最多一百条。 */
+    public Mono<List<AgentTaskEntity>> findUnresponsiveTasksReactive() {
+        return databaseOperationExecutor.executeReactive(() -> List.copyOf(
+            conversationMapper.listUnresponsiveTasks(LocalDateTime.now(), 100)));
+    }
+
+    /** 查询失联任务，供定时任务直接按普通循环处理。 */
+    public List<AgentTaskEntity> findUnresponsiveTasks() {
         return databaseOperationExecutor.execute(() -> List.copyOf(
             conversationMapper.listUnresponsiveTasks(LocalDateTime.now(), 100)));
     }
 
     /** 1、读取数据库取消标记；2、任务不存在或已结束时按未请求处理。 */
-    public Mono<Boolean> isCancellationRequested(String taskId) {
+    public Mono<Boolean> isCancellationRequestedReactive(String taskId) {
+        return databaseOperationExecutor.executeReactive(() -> Boolean.TRUE.equals(
+            conversationMapper.isTaskCancellationRequested(taskId)));
+    }
+
+    /** 读取取消标记，主循环在每轮开始前检查一次。 */
+    public boolean isCancellationRequested(String taskId) {
         return databaseOperationExecutor.execute(() -> Boolean.TRUE.equals(
             conversationMapper.isTaskCancellationRequested(taskId)));
     }
@@ -173,7 +239,8 @@ public class AgentTaskQueryService {
             TaskSummaryResponse.from(task, stageNames, now).elapsedMillis(), steps);
     }
 
-    /** 构建阶段步骤，终态任务不依赖客户端时间，运行中任务只把最后阶段标记为进行中。 */
+    /** 构建阶段步骤：终态任务不依赖客户端时间，运行中任务只把最后阶段
+     * 标记为进行中。 */
     private List<TaskTimelineStepResponse> buildSteps(AgentTaskEntity task, List<String> stageNames,
         Map<String, List<ToolExecutionResponse>> toolsByStage) {
         List<TaskTimelineStepResponse> steps = new ArrayList<>();

@@ -28,14 +28,25 @@ public class ConversationQueryService {
     private final DatabaseOperationExecutor databaseOperationExecutor;
 
     /** 1、校验分页；2、按用户和状态查询；3、转换安全响应。 */
-    public Mono<List<ConversationResponse>> listConversations(UserRequestContext userContext,
+    public Mono<List<ConversationResponse>> listConversationsReactive(UserRequestContext userContext,
+        String statusFilter, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        String status = parseStatusFilter(statusFilter);
+        return databaseOperationExecutor.executeReactive(() -> conversationMapper.listConversations(
+                userContext.tenantId(), userContext.userId(), status, safeSize, (long) safePage * safeSize))
+            .map(items -> items.stream().map(ConversationResponse::from).toList());
+    }
+
+    /** 分页读取会话列表，供会话查询入口直接返回结果。 */
+    public List<ConversationResponse> listConversations(UserRequestContext userContext,
         String statusFilter, int page, int size) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
         String status = parseStatusFilter(statusFilter);
         return databaseOperationExecutor.execute(() -> conversationMapper.listConversations(
-                userContext.tenantId(), userContext.userId(), status, safeSize, (long) safePage * safeSize))
-            .map(items -> items.stream().map(ConversationResponse::from).toList());
+                userContext.tenantId(), userContext.userId(), status, safeSize, (long) safePage * safeSize)
+            .stream().map(ConversationResponse::from).toList());
     }
 
     /** 1、接受 active、archived、deleted 三种视图；2、拒绝未知筛选值。 */
@@ -50,43 +61,66 @@ public class ConversationQueryService {
     }
 
     /** 1、验证会话所有权；2、分页读取完整消息；3、转换响应。 */
-    public Mono<List<MessageResponse>> listMessages(UserRequestContext userContext, String conversationId,
+    public Mono<List<MessageResponse>> listMessagesReactive(UserRequestContext userContext, String conversationId,
         Long afterId, int limit) {
         int safeLimit = Math.min(Math.max(limit, 1), 200);
-        return databaseOperationExecutor.execute(() -> {
+        return databaseOperationExecutor.executeReactive(() -> {
             getOwnedConversationFromDatabase(userContext, conversationId);
             return conversationMapper.listMessages(conversationId, afterId, safeLimit);
         }).map(items -> items.stream().map(MessageResponse::from).toList());
     }
 
+    /** 读取会话消息，先校验归属再执行查询。 */
+    public List<MessageResponse> listMessages(UserRequestContext userContext, String conversationId,
+        Long afterId, int limit) {
+        int safeLimit = Math.min(Math.max(limit, 1), 200);
+        return databaseOperationExecutor.execute(() -> {
+            getOwnedConversationFromDatabase(userContext, conversationId);
+            return conversationMapper.listMessages(conversationId, afterId, safeLimit)
+                .stream().map(MessageResponse::from).toList();
+        });
+    }
+
     /** 1、读取可以进入上下文的消息；2、返回不可变列表。 */
-    public Mono<List<ConversationMessageEntity>> listContextMessages(String conversationId) {
-        return databaseOperationExecutor.execute(() -> List.copyOf(
+    public Mono<List<ConversationMessageEntity>> listContextMessagesReactive(String conversationId) {
+        return databaseOperationExecutor.executeReactive(() -> List.copyOf(
             conversationMapper.listContextMessages(conversationId)));
     }
 
     /** 1、读取完整消息历史；2、供 Redis 缓存重新生成和摘要使用。 */
-    public Mono<List<ConversationMessageEntity>> listAllMessages(String conversationId) {
+    public Mono<List<ConversationMessageEntity>> listAllMessagesReactive(String conversationId) {
+        return databaseOperationExecutor.executeReactive(() -> List.copyOf(
+            conversationMapper.listAllMessages(conversationId)));
+    }
+
+    /** 读取完整会话消息，供上下文和摘要构建使用。 */
+    public List<ConversationMessageEntity> listAllMessages(String conversationId) {
         return databaseOperationExecutor.execute(() -> List.copyOf(
             conversationMapper.listAllMessages(conversationId)));
     }
 
     /** 1、限定会话读取单条消息；2、不存在时返回空结果。 */
-    public Mono<Optional<ConversationMessageEntity>> findMessage(String conversationId, Long messageId) {
-        return databaseOperationExecutor.execute(() -> Optional.ofNullable(
+    public Mono<Optional<ConversationMessageEntity>> findMessageReactive(String conversationId, Long messageId) {
+        return databaseOperationExecutor.executeReactive(() -> Optional.ofNullable(
             conversationMapper.findMessage(conversationId, messageId)));
     }
 
     /** 1、读取最新摘要；2、允许尚无摘要时返回空。 */
-    public Mono<Optional<ConversationSummaryEntity>> findLatestSummary(String conversationId) {
+    public Mono<Optional<ConversationSummaryEntity>> findLatestSummaryReactive(String conversationId) {
+        return databaseOperationExecutor.executeReactive(() -> Optional.ofNullable(
+            conversationMapper.findLatestSummary(conversationId)));
+    }
+
+    /** 读取最新会话摘要，没有摘要时返回空 Optional。 */
+    public Optional<ConversationSummaryEntity> findLatestSummary(String conversationId) {
         return databaseOperationExecutor.execute(() -> Optional.ofNullable(
             conversationMapper.findLatestSummary(conversationId)));
     }
 
     /** 1、按当前用户读取会话；2、不存在时返回未找到。 */
-    public Mono<ConversationEntity> getOwnedConversation(UserRequestContext userContext,
+    public Mono<ConversationEntity> getOwnedConversationReactive(UserRequestContext userContext,
         String conversationId) {
-        return databaseOperationExecutor.execute(() ->
+        return databaseOperationExecutor.executeReactive(() ->
             getOwnedConversationFromDatabase(userContext, conversationId));
     }
 

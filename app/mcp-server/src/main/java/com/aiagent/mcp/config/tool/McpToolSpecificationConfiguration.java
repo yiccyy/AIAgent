@@ -68,17 +68,24 @@ public class McpToolSpecificationConfiguration {
 
 
     private static final String STABLE_GROUP = "stable";
+    /** 灰度分组只用于发布过程，确认全量实例完成升级后再收敛到 stable。 */
+    private static final String GRAY_GROUP = "gray";
 
     /**
-     * 注册步骤：1、显式选择允许发布的工具；2、统一生成 Specification；
-     * 3、绑定 stable 发布分组；4、构建不可变工具定义集合。
+     * 明确列出需要发布的工具列表
+     * 注册步骤：
+     * 1、显式选择允许发布的工具；
+     * 2、统一生成 Specification；
+     * 3、绑定 stable 发布分组；
+     * 4、构建不可变工具定义集合。
      */
     @Bean
     public McpToolDefinitions mcpToolDefinitions(McpToolSpecificationFactory factory) {
         return new McpToolDefinitions(List.of(
             stable(factory, ragSearchTool),
             stable(factory, findServiceEntryTool),
-            stable(factory, mcpProbeTool),
+            // 探针工具作为灰度示例：代码先上线，工具后发布，便于观察 tools/list 的变化。
+            gray(factory, mcpProbeTool),
             stable(factory, currentTimeTool),
             stable(factory, calculateTimeRangeTool),
             stable(factory, queryLogTool),
@@ -103,5 +110,10 @@ public class McpToolSpecificationConfiguration {
 
     private McpToolDefinition stable(McpToolSpecificationFactory factory, McpToolHandler<?> handler) {
         return new McpToolDefinition(STABLE_GROUP, factory.create(handler));
+    }
+
+    /** 将工具绑定到 gray 分组，供全量升级后的发布切换使用。 */
+    private McpToolDefinition gray(McpToolSpecificationFactory factory, McpToolHandler<?> handler) {
+        return new McpToolDefinition(GRAY_GROUP, factory.create(handler));
     }
 }

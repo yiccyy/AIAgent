@@ -34,7 +34,7 @@ class DatabaseOperationSchedulerTests {
         // 3、验证没有占用 Reactor 公共线程。
         scheduler = createScheduler(1, 1, Duration.ofSeconds(1));
 
-        StepVerifier.create(scheduler.submit(() -> Thread.currentThread().getName()))
+        StepVerifier.create(scheduler.submitReactive(() -> Thread.currentThread().getName()))
             .assertNext(threadName -> assertThat(threadName).startsWith("agent-database-operation-"))
             .verifyComplete();
     }
@@ -46,12 +46,12 @@ class DatabaseOperationSchedulerTests {
         CountDownLatch running = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch firstCompleted = new CountDownLatch(1);
-        scheduler.submit(() -> awaitRelease(running, release)).doFinally(signal -> firstCompleted.countDown())
+        scheduler.submitReactive(() -> awaitRelease(running, release)).doFinally(signal -> firstCompleted.countDown())
             .subscribe();
         assertThat(running.await(1, TimeUnit.SECONDS)).isTrue();
 
         try {
-            StepVerifier.create(scheduler.submit(() -> "不应执行"))
+            StepVerifier.create(scheduler.submitReactive(() -> "不应执行"))
                 .expectErrorMatches(scheduler::isRejected).verify();
         } finally {
             release.countDown();
@@ -69,9 +69,9 @@ class DatabaseOperationSchedulerTests {
         AtomicBoolean queuedOperationExecuted = new AtomicBoolean();
         AtomicReference<Throwable> queuedFailure = new AtomicReference<>();
         CountDownLatch queuedCompleted = new CountDownLatch(1);
-        scheduler.submit(() -> awaitRelease(running, release)).subscribe();
+        scheduler.submitReactive(() -> awaitRelease(running, release)).subscribe();
         assertThat(running.await(1, TimeUnit.SECONDS)).isTrue();
-        scheduler.submit(() -> {
+        scheduler.submitReactive(() -> {
             queuedOperationExecuted.set(true);
             return "不应执行";
         }).subscribe(ignored -> queuedCompleted.countDown(), exception -> {

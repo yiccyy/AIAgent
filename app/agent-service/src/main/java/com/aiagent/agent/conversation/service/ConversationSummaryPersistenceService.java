@@ -20,7 +20,15 @@ public class ConversationSummaryPersistenceService {
     private final DatabaseOperationExecutor databaseOperationExecutor;
 
     /** 1、创建摘要记录；2、保存最后一条已摘要消息序号；3、返回保存结果。 */
-    public Mono<ConversationSummaryEntity> saveSummary(String conversationId, String content,
+    public Mono<ConversationSummaryEntity> saveSummaryReactive(String conversationId, String content,
+        long lastSummarizedSequence, int summarizedMessageCount) {
+        return databaseOperationExecutor.executeReactive(() -> {
+            return saveSummary(conversationId, content, lastSummarizedSequence, summarizedMessageCount);
+        });
+    }
+
+    /** 保存摘要，事务只包含摘要表写入，供上下文构建流程调用。 */
+    public ConversationSummaryEntity saveSummary(String conversationId, String content,
         long lastSummarizedSequence, int summarizedMessageCount) {
         return databaseOperationExecutor.execute(() -> {
             ConversationSummaryEntity summary = new ConversationSummaryEntity();

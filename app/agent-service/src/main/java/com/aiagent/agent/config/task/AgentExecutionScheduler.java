@@ -16,14 +16,15 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
  * Agent 主循环专用线程池。
  *
- * <p>主循环会等待模型、数据库和工具结果，不能直接占用 WebFlux 事件线程。
- * 这里使用普通 Java 线程池承载主循环，保留 Reactor 只负责 HTTP 和事件流。</p>
+ * <p>主循环会等待模型、数据库和工具结果，不能直接占用 HTTP 请求线程。
+ * 这里使用普通 Java 线程池承载主循环，SSE 只负责把事件写回客户端。</p>
  */
 @Slf4j
 @Component
@@ -52,13 +53,20 @@ public class AgentExecutionScheduler implements AutoCloseable {
 
     /** 提交一个 Agent 主循环，并在排队超过预算时主动拒绝。 */
     public Future<?> submit(Runnable task) {
+        return submit(task, ignored -> { });
+    }
+
+    /** 提交 Agent 主循环，并在任务尚未开始就因排队超时失败时通知调用方收敛任务。 */
+    public Future<?> submit(Runnable task, Consumer<Throwable> beforeStartFailureHandler) {
         long submittedNanos = System.nanoTime();
         return executor.submit(() -> {
             long queueWaitNanos = System.nanoTime() - submittedNanos;
             queueWaitTimer.record(queueWaitNanos, TimeUnit.NANOSECONDS);
             if (queueWaitNanos > maxQueueWait.toNanos()) {
                 queueExpiredCounter.increment();
-                throw new AgentExecutionQueueTimeoutException();
+                AgentExecutionQueueTimeoutException exception = new AgentExecutionQueueTimeoutException();
+                beforeStartFailureHandler.accept(exception);
+                throw exception;
             }
             task.run();
         });

@@ -43,20 +43,20 @@ public class EvidenceLoopService {
     private final ObjectMapper objectMapper;
 
     /** 记录模型提出的待验证原因，为后续证据关联和状态更新建立可追踪的原因实体。 */
-    public Mono<ObjectNode> recordPossibleReson(String taskId, String executorId, long executionVersion,
+    public Mono<ObjectNode> recordPossibleReasonReactive(String taskId, String executorId, long executionVersion,
+        int modelRound, JsonNode arguments) {
+        return databaseOperationExecutor.executeReactive(() -> transactionTemplate.execute(status ->
+            recordPossibleReasonInTransaction(taskId, executorId, executionVersion, modelRound, arguments)));
+    }
+
+    /** 记录待验证原因，供 Agent 主循环调用。 */
+    public ObjectNode recordPossibleReason(String taskId, String executorId, long executionVersion,
         int modelRound, JsonNode arguments) {
         return databaseOperationExecutor.execute(() -> transactionTemplate.execute(status ->
-            recordPossibleResonInTransaction(taskId, executorId, executionVersion, modelRound, arguments)));
+            recordPossibleReasonInTransaction(taskId, executorId, executionVersion, modelRound, arguments)));
     }
 
-    /** 同步记录待验证原因，供普通 Agent 主循环调用。 */
-    public ObjectNode recordPossibleResonSync(String taskId, String executorId, long executionVersion,
-        int modelRound, JsonNode arguments) {
-        return databaseOperationExecutor.executeSync(() -> transactionTemplate.execute(status ->
-            recordPossibleResonInTransaction(taskId, executorId, executionVersion, modelRound, arguments)));
-    }
-
-    private ObjectNode recordPossibleResonInTransaction(String taskId, String executorId, long executionVersion,
+    private ObjectNode recordPossibleReasonInTransaction(String taskId, String executorId, long executionVersion,
         int modelRound, JsonNode arguments) {
             AgentTaskEntity task = lockRunningProblemTask(taskId, executorId, executionVersion);
             if (task == null) {
@@ -81,16 +81,16 @@ public class EvidenceLoopService {
     }
 
     /** 使用工具证据更新可能原因状态，并保证原因、证据和关系属于同一个问题。 */
-    public Mono<ObjectNode> updatePossibleReasonStatus(String taskId, String executorId, long executionVersion,
+    public Mono<ObjectNode> updatePossibleReasonStatusReactive(String taskId, String executorId, long executionVersion,
         int modelRound, JsonNode arguments) {
-        return databaseOperationExecutor.execute(() -> transactionTemplate.execute(status ->
+        return databaseOperationExecutor.executeReactive(() -> transactionTemplate.execute(status ->
             updatePossibleReasonStatusInTransaction(taskId, executorId, executionVersion, modelRound, arguments)));
     }
 
-    /** 同步更新可能原因状态，供普通 Agent 主循环调用。 */
-    public ObjectNode updatePossibleReasonStatusSync(String taskId, String executorId, long executionVersion,
+    /** 更新可能原因状态，供 Agent 主循环调用。 */
+    public ObjectNode updatePossibleReasonStatus(String taskId, String executorId, long executionVersion,
         int modelRound, JsonNode arguments) {
-        return databaseOperationExecutor.executeSync(() -> transactionTemplate.execute(status ->
+        return databaseOperationExecutor.execute(() -> transactionTemplate.execute(status ->
             updatePossibleReasonStatusInTransaction(taskId, executorId, executionVersion, modelRound, arguments)));
     }
 
@@ -139,16 +139,16 @@ public class EvidenceLoopService {
     }
 
     /** 在证据门禁通过后记录最终原因，并将排障结论写入任务结果。 */
-    public Mono<ObjectNode> recordFinalReason(String taskId, String executorId, long executionVersion,
+    public Mono<ObjectNode> recordFinalReasonReactive(String taskId, String executorId, long executionVersion,
         JsonNode arguments) {
-        return databaseOperationExecutor.execute(() -> transactionTemplate.execute(status ->
+        return databaseOperationExecutor.executeReactive(() -> transactionTemplate.execute(status ->
             recordFinalReasonInTransaction(taskId, executorId, executionVersion, arguments)));
     }
 
-    /** 同步记录最终原因，供普通 Agent 主循环调用。 */
-    public ObjectNode recordFinalReasonSync(String taskId, String executorId, long executionVersion,
+    /** 记录最终原因，供 Agent 主循环调用。 */
+    public ObjectNode recordFinalReason(String taskId, String executorId, long executionVersion,
         JsonNode arguments) {
-        return databaseOperationExecutor.executeSync(() -> transactionTemplate.execute(status ->
+        return databaseOperationExecutor.execute(() -> transactionTemplate.execute(status ->
             recordFinalReasonInTransaction(taskId, executorId, executionVersion, arguments)));
     }
 

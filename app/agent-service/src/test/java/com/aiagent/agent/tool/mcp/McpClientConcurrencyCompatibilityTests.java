@@ -16,8 +16,8 @@ import org.junit.jupiter.api.Test;
 class McpClientConcurrencyCompatibilityTests {
 
     @Test
-    void shouldDelegateSyncCallsToConcurrentAsyncSession() throws ReflectiveOperationException {
-        // 1、确认同步客户端只包装异步客户端；2、确认待响应请求使用并发映射；
+    void shouldDelegateCallsToConcurrentAsyncSession() throws ReflectiveOperationException {
+        // 1、确认客户端只包装异步客户端；2、确认待响应请求使用并发映射；
         // 3、确认请求标识使用原子递增，避免同一连接上的并发响应串线。
         Field delegate = McpSyncClient.class.getDeclaredField("delegate");
         Field pendingResponses = McpClientSession.class.getDeclaredField("pendingResponses");

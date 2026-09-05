@@ -1,6 +1,6 @@
 dependencies {
-    // Agent 需要持续输出模型结果，使用 WebFlux 支撑流式响应和非阻塞工具编排。
-    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+    // Agent 使用 Spring MVC 接收请求，SseEmitter 只负责 HTTP 连接，业务代码保持普通同步写法。
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 
     // 会话完整数据保存在 MySQL，MyBatis 的阻塞访问统一由数据库任务线程池隔离。
     implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:4.0.0'
@@ -8,18 +8,19 @@ dependencies {
     runtimeOnly 'com.mysql:mysql-connector-j'
 
     // Redis 只保存会话缓存、任务锁、取消通知和短期 SSE 事件。
-    implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 
     // Lombok 只用于消除 DTO、构造器和日志对象中的样板代码，核心流程仍保持显式。
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
 
-    // 百炼提供 OpenAI 兼容接口；复用 Spring AI 2.0 适配器，保持现有流式调用和工具调用能力。
+    // 模型提供方使用 OpenAI 兼容接口；客户端由 app.llm 统一配置并在适配层创建。
     implementation 'org.springframework.ai:spring-ai-client-chat'
-    implementation 'org.springframework.ai:spring-ai-starter-model-openai'
+    implementation 'org.springframework.ai:spring-ai-openai'
+    implementation 'org.springframework:spring-webflux'
 
     // Agent 通过 MCP 调用工具，连接延迟到收到任务请求后建立，避免外部服务影响进程启动。
-    implementation 'org.springframework.ai:spring-ai-starter-mcp-client-webflux'
+    implementation 'org.springframework.ai:spring-ai-starter-mcp-client'
 
     // 在并发提交前按照每个 MCP 工具自己的 JSON Schema 校验参数，避免无效请求占用工具线程。
     implementation 'com.networknt:json-schema-validator:3.0.6'

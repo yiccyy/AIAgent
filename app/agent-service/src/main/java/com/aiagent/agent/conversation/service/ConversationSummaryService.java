@@ -1,21 +1,19 @@
 package com.aiagent.agent.conversation.service;
 
 import com.aiagent.agent.config.properties.AppProperties.ConversationProperties;
-import com.aiagent.agent.client.ChatModelClient;
 import com.aiagent.agent.context.ContextTokenEstimator;
 import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
 import com.aiagent.agent.conversation.entity.ConversationSummaryEntity;
 import com.aiagent.agent.conversation.enums.MessageRole;
 import com.aiagent.agent.conversation.model.ConversationSummaryResult;
+import com.aiagent.agent.llm.Llm;
+import com.aiagent.agent.llm.model.LlmMessage;
 
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
@@ -35,7 +33,7 @@ public class ConversationSummaryService {
         使用简洁中文，摘要控制在 2000 字以内。
         """;
 
-    private final ChatModelClient chatModelClient;
+    private final Llm llm;
     private final ConversationSummaryPersistenceService summaryPersistenceService;
     private final ConversationProperties conversationProperties;
     private final ContextTokenEstimator tokenEstimator;
@@ -47,7 +45,7 @@ public class ConversationSummaryService {
      * 并在摘要后再次检查上下文长度。仍然超限时拒绝请求，
      * 避免模型收到超限上下文。
      */
-    public Mono<ConversationSummaryResult> summarizeForContext(String conversationId,
+    public Mono<ConversationSummaryResult> summarizeForContextReactive(String conversationId,
         List<ConversationMessageEntity> messages, ConversationSummaryEntity previous,
         String systemPrompt, String currentUserContent) {
         int retainedRounds = conversationProperties.getRecentMessageRounds();
@@ -62,16 +60,34 @@ public class ConversationSummaryService {
         SummaryPlan finalPlan = plan;
         // 起点：按批调用摘要模型；换源：保存摘要并转换成上下文结果；
         // 最后校验 Token 上限。
-        Mono<String> updatedSummary = generateUpdatedSummary(
+        Mono<String> updatedSummary = generateUpdatedSummaryReactive(
             previous, finalPlan.messagesToSummarize());
         Mono<ConversationSummaryResult> savedResult = updatedSummary.flatMap(summary ->
-            saveAndCreateResult(conversationId, summary, previous, finalPlan));
-        return savedResult.flatMap(result -> validateContextSize(
+            saveAndCreateResultReactive(conversationId, summary, previous, finalPlan));
+        return savedResult.flatMap(result -> validateContextSizeReactive(
             result, systemPrompt, currentUserContent));
     }
 
+    /** 生成会话摘要，供上下文构建流程使用。 */
+    public ConversationSummaryResult summarizeForContext(String conversationId,
+        List<ConversationMessageEntity> messages, ConversationSummaryEntity previous,
+        String systemPrompt, String currentUserContent) {
+        int retainedRounds = conversationProperties.getRecentMessageRounds();
+        SummaryPlan plan = createSummaryPlan(messages, previous, retainedRounds);
+        while (!fitsContextLimit(plan, systemPrompt, currentUserContent) && retainedRounds > 1) {
+            plan = createSummaryPlan(messages, previous, --retainedRounds);
+        }
+        if (!fitsContextLimit(plan, systemPrompt, currentUserContent) && plan.messagesToSummarize().isEmpty()) {
+            throw AgentException.conflict(
+                "最近一轮消息已超过上下文长度限制，请缩短问题或新建会话");
+        }
+        String updatedSummary = generateUpdatedSummary(previous, plan.messagesToSummarize());
+        ConversationSummaryResult result = saveAndCreateResult(conversationId, updatedSummary, previous, plan);
+        return validateContextSize(result, systemPrompt, currentUserContent);
+    }
+
     /** 当历史消息明显变长时提前生成摘要，减少下一次任务的等待时间。 */
-    public Mono<Void> refreshSummaryIfNeeded(String conversationId,
+    public Mono<Void> refreshSummaryIfNeededReactive(String conversationId,
         List<ConversationMessageEntity> messages, ConversationSummaryEntity previous) {
         long userRounds = messages.stream().filter(this::isUserMessageAvailableForContext).count();
         if (userRounds <= conversationProperties.getRecentMessageRounds() * 2L) {
@@ -81,10 +97,24 @@ public class ConversationSummaryService {
         if (plan.messagesToSummarize().isEmpty()) {
             return Mono.empty();
         }
-        Mono<String> updatedSummary = generateUpdatedSummary(previous, plan.messagesToSummarize());
+        Mono<String> updatedSummary = generateUpdatedSummaryReactive(previous, plan.messagesToSummarize());
         Mono<ConversationSummaryResult> savedResult = updatedSummary.flatMap(summary ->
-            saveAndCreateResult(conversationId, summary, previous, plan));
+            saveAndCreateResultReactive(conversationId, summary, previous, plan));
         return savedResult.then();
+    }
+
+    /** 维护长会话摘要，任务终态已经提交后才调用，不参与任务事务。 */
+    public void refreshSummaryIfNeeded(String conversationId,
+        List<ConversationMessageEntity> messages, ConversationSummaryEntity previous) {
+        long userRounds = messages.stream().filter(this::isUserMessageAvailableForContext).count();
+        if (userRounds <= conversationProperties.getRecentMessageRounds() * 2L) {
+            return;
+        }
+        SummaryPlan plan = createSummaryPlan(messages, previous, conversationProperties.getRecentMessageRounds());
+        if (!plan.messagesToSummarize().isEmpty()) {
+            String updatedSummary = generateUpdatedSummary(previous, plan.messagesToSummarize());
+            saveAndCreateResult(conversationId, updatedSummary, previous, plan);
+        }
     }
 
     /** 划分摘要范围和原文保留范围，只处理上次摘要之后的旧消息。 */
@@ -118,7 +148,7 @@ public class ConversationSummaryService {
     }
 
     /** 按单次请求的 Token 上限切分旧消息，并按顺序合并到已有摘要。 */
-    private Mono<String> generateUpdatedSummary(ConversationSummaryEntity previous,
+    private Mono<String> generateUpdatedSummaryReactive(ConversationSummaryEntity previous,
         List<ConversationMessageEntity> messagesToSummarize) {
         String initial = previous == null ? "" : previous.getContent();
         if (messagesToSummarize.isEmpty()) {
@@ -126,13 +156,23 @@ public class ConversationSummaryService {
         }
         Mono<String> updatedSummary = Mono.just(initial);
         for (List<ConversationMessageEntity> chunk : splitMessages(messagesToSummarize)) {
-            updatedSummary = updatedSummary.flatMap(summary -> summarizeChunk(summary, chunk));
+            updatedSummary = updatedSummary.flatMap(summary -> summarizeChunkReactive(summary, chunk));
+        }
+        return updatedSummary;
+    }
+
+    /** 按消息批次生成摘要，保证每一批都完成后才进入下一批。 */
+    private String generateUpdatedSummary(ConversationSummaryEntity previous,
+        List<ConversationMessageEntity> messagesToSummarize) {
+        String updatedSummary = previous == null ? "" : previous.getContent();
+        for (List<ConversationMessageEntity> chunk : splitMessages(messagesToSummarize)) {
+            updatedSummary = summarizeChunk(updatedSummary, chunk);
         }
         return updatedSummary;
     }
 
     /** 用已有摘要和新增原文构造请求，调用不带工具的模型生成一版新摘要。 */
-    private Mono<String> summarizeChunk(String previousSummary, List<ConversationMessageEntity> chunk) {
+    private Mono<String> summarizeChunkReactive(String previousSummary, List<ConversationMessageEntity> chunk) {
         StringBuilder content = new StringBuilder();
         if (!previousSummary.isBlank()) {
             content.append("已有摘要：\n").append(previousSummary).append("\n\n");
@@ -140,9 +180,23 @@ public class ConversationSummaryService {
         content.append("需要继续压缩的会话：\n");
         chunk.forEach(message -> content.append(message.getRole()).append(": ")
             .append(message.getContent()).append('\n'));
-        List<Message> prompt = List.of(new SystemMessage(SUMMARY_SYSTEM_PROMPT),
-            new UserMessage(content.toString()));
-        return chatModelClient.generateSummary(prompt);
+        List<LlmMessage> prompt = List.of(LlmMessage.system(SUMMARY_SYSTEM_PROMPT),
+            LlmMessage.user(content.toString()));
+        return llm.generateSummaryReactive(prompt);
+    }
+
+    /** 用已有摘要和新增原文请求模型，避免在业务服务中出现 block。 */
+    private String summarizeChunk(String previousSummary, List<ConversationMessageEntity> chunk) {
+        StringBuilder content = new StringBuilder();
+        if (!previousSummary.isBlank()) {
+            content.append("已有摘要：\n").append(previousSummary).append("\n\n");
+        }
+        content.append("需要继续压缩的会话：\n");
+        chunk.forEach(message -> content.append(message.getRole()).append(": ")
+            .append(message.getContent()).append('\n'));
+        List<LlmMessage> prompt = List.of(LlmMessage.system(SUMMARY_SYSTEM_PROMPT),
+            LlmMessage.user(content.toString()));
+        return llm.generateSummary(prompt);
     }
 
     /** 按保守 Token 估算切分消息，避免单个摘要请求不断增长。 */
@@ -168,7 +222,7 @@ public class ConversationSummaryService {
     }
 
     /** 保存摘要和最后处理位置；并发重复保存时直接复用当前生成的摘要结果。 */
-    private Mono<ConversationSummaryResult> saveAndCreateResult(String conversationId, String summary,
+    private Mono<ConversationSummaryResult> saveAndCreateResultReactive(String conversationId, String summary,
         ConversationSummaryEntity previous, SummaryPlan plan) {
         if (plan.messagesToSummarize().isEmpty()) {
             long lastSummarizedSequence = previous == null ? 0 : previous.getLastSummarizedSequence();
@@ -178,7 +232,7 @@ public class ConversationSummaryService {
             .get(plan.messagesToSummarize().size() - 1).getSequenceNo();
         // 起点：写入摘要数据库；转换：把保存结果转成上下文摘要结果；
         // 异常时复用并发实例的相同范围结果。
-        Mono<ConversationSummaryEntity> savedSummary = summaryPersistenceService.saveSummary(conversationId,
+        Mono<ConversationSummaryEntity> savedSummary = summaryPersistenceService.saveSummaryReactive(conversationId,
             summary, lastSummarizedSequence, plan.messagesToSummarize().size());
         Mono<ConversationSummaryResult> result = savedSummary.map(saved ->
             new ConversationSummaryResult(saved.getContent(), saved.getLastSummarizedSequence(),
@@ -188,7 +242,29 @@ public class ConversationSummaryService {
                         + "lastSummarizedSequence={}",
                     conversationId, lastSummarizedSequence);
                 return Mono.just(new ConversationSummaryResult(summary, lastSummarizedSequence, plan.recentMessages()));
-            });
+        });
+    }
+
+    /** 保存摘要并返回上下文结果；重复范围由其他实例保存时复用本次生成内容。 */
+    private ConversationSummaryResult saveAndCreateResult(String conversationId, String summary,
+        ConversationSummaryEntity previous, SummaryPlan plan) {
+        if (plan.messagesToSummarize().isEmpty()) {
+            long lastSequence = previous == null ? 0 : previous.getLastSummarizedSequence();
+            return new ConversationSummaryResult(summary, lastSequence, plan.recentMessages());
+        }
+        long lastSequence = plan.messagesToSummarize()
+            .get(plan.messagesToSummarize().size() - 1).getSequenceNo();
+        try {
+            ConversationSummaryEntity saved = summaryPersistenceService.saveSummary(conversationId, summary,
+                lastSequence, plan.messagesToSummarize().size());
+            return new ConversationSummaryResult(saved.getContent(), saved.getLastSummarizedSequence(),
+                plan.recentMessages());
+        } catch (DuplicateKeyException exception) {
+            log.info("相同消息范围的摘要已由其他实例保存，conversationId={}，"
+                    + "lastSummarizedSequence={}",
+                conversationId, lastSequence);
+            return new ConversationSummaryResult(summary, lastSequence, plan.recentMessages());
+        }
     }
 
     /** 估算系统提示词、历史消息和当前问题的 Token 总量，判断是否满足上下文上限。 */
@@ -201,7 +277,7 @@ public class ConversationSummaryService {
     }
 
     /** 重新计算摘要后的完整上下文长度，超限时返回明确错误。 */
-    private Mono<ConversationSummaryResult> validateContextSize(ConversationSummaryResult summaryResult,
+    private Mono<ConversationSummaryResult> validateContextSizeReactive(ConversationSummaryResult summaryResult,
         String systemPrompt, String currentUserContent) {
         int tokens = tokenEstimator.estimateTokens(systemPrompt)
             + tokenEstimator.estimateTokens(currentUserContent)
@@ -213,6 +289,20 @@ public class ConversationSummaryService {
                 "会话摘要后仍超过上下文长度限制，请新建会话"));
         }
         return Mono.just(summaryResult);
+    }
+
+    /** 检查摘要后的上下文长度，超限时立即拒绝本次任务。 */
+    private ConversationSummaryResult validateContextSize(ConversationSummaryResult summaryResult,
+        String systemPrompt, String currentUserContent) {
+        int tokens = tokenEstimator.estimateTokens(systemPrompt)
+            + tokenEstimator.estimateTokens(currentUserContent)
+            + tokenEstimator.estimateTokens(summaryResult.summary());
+        tokens += summaryResult.recentMessages().stream().mapToInt(message ->
+            tokenEstimator.estimateTokens(message.getContent())).sum();
+        if (tokens > conversationProperties.getMaxContextTokens()) {
+            throw AgentException.conflict("会话摘要后仍超过上下文长度限制，请新建会话");
+        }
+        return summaryResult;
     }
 
     /** 判断消息是否可以进入下一次模型上下文，只接受成功的用户消息和助手回答。 */

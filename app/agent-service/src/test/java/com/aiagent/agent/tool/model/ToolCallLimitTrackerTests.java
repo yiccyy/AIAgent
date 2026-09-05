@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.messages.AssistantMessage;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -85,7 +84,7 @@ class ToolCallLimitTrackerTests {
     /**
      * 构造步骤：1. 接收调用标识和参数；2. 创建固定工具名的查询调用。
      */
-    private AssistantMessage.ToolCall toolCall(String callId, String arguments) {
-        return new AssistantMessage.ToolCall(callId, "function", "service_status", arguments);
+    private ToolCall toolCall(String callId, String arguments) {
+        return new ToolCall(callId, "function", "service_status", arguments);
     }
 }

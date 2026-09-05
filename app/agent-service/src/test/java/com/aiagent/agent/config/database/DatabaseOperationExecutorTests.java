@@ -37,10 +37,10 @@ class DatabaseOperationExecutorTests {
     void shouldMapDatabaseCapacityFailureToDependencyUnavailable() {
         // 1、模拟数据库线程池拒绝；2、执行数据库操作；3、验证不泄露底层线程池异常。
         RejectedExecutionException rejected = new RejectedExecutionException("数据库线程池已满");
-        when(databaseOperationScheduler.submit(any())).thenReturn(Mono.error(rejected));
+        when(databaseOperationScheduler.submitReactive(any())).thenReturn(Mono.error(rejected));
         when(databaseOperationScheduler.isCapacityUnavailable(rejected)).thenReturn(true);
 
-        StepVerifier.create(databaseOperationExecutor.execute(() -> "不应执行"))
+        StepVerifier.create(databaseOperationExecutor.executeReactive(() -> "不应执行"))
             .expectErrorSatisfies(exception -> {
                 assertThat(exception).isInstanceOf(AgentException.class);
                 AgentException agentException = (AgentException) exception;

@@ -59,6 +59,24 @@ class OpenAiToolCallSseNormalizerTests {
     }
 
     @Test
+    void shouldAddStableIdWhenProviderStartsWithIdlessFragment() {
+        // 1. 接收没有 id 的首个参数片段；2. 接收后续补充的真实 id；
+        // 3. 验证适配层补充内部 id，并把后续 id 识别为同一调用的续传信息。
+        String initialIdlessFragment = "data: {\"choices\":[{\"index\":0,\"delta\":{"
+            + "\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\"}}]}}]}";
+        String idAddedFragment = "data: {\"choices\":[{\"index\":0,\"delta\":{"
+            + "\"tool_calls\":[{\"index\":0,\"id\":\"call-1\",\"function\":{"
+            + "\"name\":\"service_status\",\"arguments\":\"\"}}]}}]}";
+        OpenAiToolCallSseNormalizer normalizer = new OpenAiToolCallSseNormalizer(objectMapper);
+
+        String initialResult = normalizer.normalize(initialIdlessFragment);
+        String result = normalizer.normalize(idAddedFragment);
+
+        assertThat(readFirstToolCall(initialResult).path("id").asText()).isEqualTo("call-0-0");
+        assertThat(readFirstToolCall(result).has("id")).isFalse();
+    }
+
+    @Test
     void shouldKeepProtocolAndMalformedLinesUnchanged() {
         // 1. 输入结束标记、注释和非法 JSON；2. 验证兼容层不吞掉协议数据或覆盖 SDK 校验。
         OpenAiToolCallSseNormalizer normalizer = new OpenAiToolCallSseNormalizer(objectMapper);

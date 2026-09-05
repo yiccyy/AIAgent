@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
-import org.springframework.ai.chat.messages.AssistantMessage;
+import com.aiagent.agent.tool.model.ToolCall;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -20,7 +20,7 @@ public class ToolCallComparisonKeyGenerator {
     private final ObjectMapper objectMapper;
 
     /** 为工具名和参数生成稳定比较键，用于识别语义相同的重复工具调用。 */
-    public String generateComparisonKey(AssistantMessage.ToolCall toolCall) {
+    public String generateComparisonKey(ToolCall toolCall) {
         String arguments = toolCall.arguments() == null ? "{}" : toolCall.arguments().trim();
         return toolCall.name() + '\n' + canonicalizeArguments(arguments);
     }

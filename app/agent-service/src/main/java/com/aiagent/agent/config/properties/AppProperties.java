@@ -38,13 +38,17 @@ public class AppProperties {
     @Valid
     private AgentTaskProperties task = new AgentTaskProperties();
 
-    /** 同步工具执行线程池配置。 */
+    /** 工具执行线程池配置。 */
     @Valid
     private ToolExecutionProperties toolExecution = new ToolExecutionProperties();
 
-    /** 摘要模型同步调用线程池配置。 */
+    /** 摘要模型调用线程池配置。 */
     @Valid
     private ModelExecutionProperties modelExecution = new ModelExecutionProperties();
+
+    /** 模型提供方和供应商连接配置。 */
+    @Valid
+    private LlmProperties llm = new LlmProperties();
 
     /** 工具调用次数、重试和结果长度配置。 */
     @Valid
@@ -176,7 +180,7 @@ public class AppProperties {
         private Duration heartbeatTimeout = Duration.ofSeconds(60);
 
         @NotNull
-        /** 后台任务写入心跳事件的间隔。 */
+        /** 后台任务刷新 Redis 和数据库执行租约的间隔。 */
         private Duration heartbeatInterval = Duration.ofSeconds(20);
 
         @NotNull
@@ -201,7 +205,7 @@ public class AppProperties {
         }
     }
 
-    /** 同步工具调用的线程隔离、单任务并发和排队保护配置。 */
+    /** 工具调用的线程隔离、单任务并发和排队保护配置。 */
     @Getter
     @Setter
     public static class ToolExecutionProperties {
@@ -258,14 +262,14 @@ public class AppProperties {
         }
     }
 
-    /** 摘要模型同步调用的线程隔离、排队和超时配置。 */
+    /** 摘要模型调用的线程隔离、排队和超时配置。 */
     @Getter
     @Setter
     public static class ModelExecutionProperties {
 
         @Min(1)
         @Max(256)
-        /** 模型同步调用的固定工作线程数，需按下游并发配额调整。 */
+        /** 模型调用的固定工作线程数，需按下游并发配额调整。 */
         private int workerCount = 4;
 
         @Min(0)
@@ -282,6 +286,10 @@ public class AppProperties {
         private Duration requestTimeout = Duration.ofSeconds(30);
 
         @NotNull
+        /** 单次 Agent 流式模型调用最长耗时，覆盖模型长时间不再返回数据的场景。 */
+        private Duration streamTimeout = Duration.ofSeconds(90);
+
+        @NotNull
         /** 服务停止时等待模型线程池完成在途任务的最长时间。 */
         private Duration shutdownTimeout = Duration.ofSeconds(30);
 
@@ -291,10 +299,16 @@ public class AppProperties {
             return isDurationWithin(maxQueueWait, Duration.ofMillis(1), Duration.ofSeconds(30));
         }
 
-        /** 1、检查模型调用超时；2、避免同步模型调用无限占用工作线程。 */
+        /** 1、检查模型调用超时；2、避免模型调用无限占用工作线程。 */
         @AssertTrue(message = "模型请求超时时间必须在一秒到五分钟之间")
         public boolean isRequestTimeoutValid() {
             return isDurationWithin(requestTimeout, Duration.ofSeconds(1), Duration.ofMinutes(5));
+        }
+
+        /** 1、检查流式调用超时；2、避免模型流永久占用 Agent 执行线程。 */
+        @AssertTrue(message = "模型流式调用超时时间必须在一秒到十五分钟之间")
+        public boolean isStreamTimeoutValid() {
+            return isDurationWithin(streamTimeout, Duration.ofSeconds(1), Duration.ofMinutes(15));
         }
 
         /** 1、检查停机等待时间；2、限制为一秒到两分钟。 */
@@ -306,6 +320,42 @@ public class AppProperties {
         /** 1、拒绝空时长；2、按闭区间校验基础设施配置。 */
         private boolean isDurationWithin(Duration value, Duration minimum, Duration maximum) {
             return value != null && value.compareTo(minimum) >= 0 && value.compareTo(maximum) <= 0;
+        }
+    }
+
+    /** 模型提供方配置，服务启动时确定一次，不支持运行时切换。 */
+    @Getter
+    @Setter
+    public static class LlmProperties {
+
+        @NotBlank
+        /** 当前应用使用的模型提供方，支持 qwen 和 deepseek。 */
+        private String provider = "qwen";
+
+        @NotBlank
+        /** 当前提供方的 API Key，只允许从环境变量或配置中心注入。 */
+        private String apiKey = "";
+
+        @NotBlank
+        /** 当前提供方的 OpenAI 兼容接口地址。 */
+        private String baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1";
+
+        @NotBlank
+        /** 当前提供方使用的模型名称。 */
+        private String model = "qwen3.7-flash";
+
+        /** 是否启用模型思考模式；默认关闭以优先保证排障交互响应速度。 */
+        private boolean thinkingEnabled;
+
+        @Min(256)
+        @Max(32768)
+        /** 动态切换到深度思考时允许使用的最大思考 Token 数。 */
+        private int deepThinkingBudget = 4096;
+
+        /** 1、限制提供方取值；2、避免没有任何条件 Bean 能够装配。 */
+        @AssertTrue(message = "模型提供方只能配置为 qwen 或 deepseek")
+        public boolean isProviderValid() {
+            return "qwen".equals(provider) || "deepseek".equals(provider);
         }
     }
 
@@ -374,7 +424,7 @@ public class AppProperties {
 
         @Min(1)
         @Max(3600)
-        /** 后台刷新工具列表的间隔，工具发布变更通常不需要秒级同步。 */
+        /** 后台刷新工具列表的间隔，工具发布变更通常不需要秒级更新。 */
         private int refreshIntervalSeconds = 60;
 
         @Min(0)

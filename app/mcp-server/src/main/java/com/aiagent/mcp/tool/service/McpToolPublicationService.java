@@ -17,8 +17,7 @@ import org.springframework.stereotype.Service;
 /**
  * MCP 工具发布服务。
  *
- * <p>配置中心变更只切换发布分组，不修改工具实现；代码可以先上线，
- * 工具列表再按策略切换。</p>
+ * 配置中心变更只切换发布分组，不修改工具实现；代码可以先上线，工具列表再按策略切换。
  */
 @Service
 public class McpToolPublicationService {

@@ -1,6 +1,7 @@
 package com.aiagent.agent.tool.mcp.validation;
 
 import com.aiagent.agent.common.exception.AgentException;
+import com.aiagent.agent.tool.model.ToolDefinition;
 
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
@@ -9,7 +10,6 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -33,7 +33,8 @@ public class ToolArgumentSchemaValidator {
         this.schemaRegistry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
     }
 
-    /** 校验模型参数是否符合工具输入定义，并只记录规则位置，避免日志泄露参数内容。 */
+    /** 校验模型参数是否符合工具输入定义，并只记录规则位置，避免日志泄露参数内容。
+     * 参数内容不会进入校验日志。 */
     public boolean isValid(ToolDefinition definition, String schemaHash, JsonNode arguments) {
         Schema schema = schemas.computeIfAbsent(schemaHash, ignored -> compile(definition));
         List<com.networknt.schema.Error> errors = schema.validate(arguments);

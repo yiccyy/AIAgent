@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
  * 验证业务策略和基础设施配置能够分别覆盖默认值。
  */
 @SpringBootTest(properties = {
+    "app.llm.api-key=test-key",
     "app.tool-call.max-calls-per-task=20",
     "app.tool-call.max-calls-per-model-response=5",
     "app.tool-call.max-repeated-calls=3",

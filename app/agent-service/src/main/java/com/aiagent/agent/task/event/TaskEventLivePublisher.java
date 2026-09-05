@@ -3,7 +3,10 @@ package com.aiagent.agent.task.event;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.Map;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
@@ -21,16 +24,29 @@ public class TaskEventLivePublisher {
     private static final Duration EMIT_RETRY_TIMEOUT = Duration.ofMillis(100);
 
     private final Map<String, Sinks.Many<TaskStreamEvent>> channels = new ConcurrentHashMap<>();
+    private final Map<String, CopyOnWriteArrayList<Consumer<TaskStreamEvent>>> listeners = new ConcurrentHashMap<>();
 
     /**
      * 订阅步骤：1、创建任务级事件通道；2、注册当前 SSE 连接；
      * 3、按事件产生顺序接收实时事件。
      *
-     * <p>保留有限重放窗口是为了覆盖 HTTP 连接建立和后台任务启动之间的短暂竞态，
+     * <p>保留有限重放窗口是为了覆盖 HTTP 连接建立和任务执行启动之间的短暂竞态，
      * 更早事件由 Redis Stream 负责恢复，避免无限缓存占用进程内存。</p>
      */
-    public Flux<TaskStreamEvent> subscribe(String taskId) {
+    public Flux<TaskStreamEvent> subscribeReactive(String taskId) {
         return getOrCreateChannel(taskId).asFlux();
+    }
+
+    /**
+     * 注册一个事件监听器，供事件响应层接收任务事件。
+     *
+     * <p>返回的订阅对象只负责移除监听器，不会取消任务执行；客户端断开与任务执行
+     * 相互独立。</p>
+     */
+    public TaskEventSubscription subscribe(String taskId, Consumer<TaskStreamEvent> listener) {
+        getOrCreateChannel(taskId);
+        listeners.computeIfAbsent(taskId, ignored -> new CopyOnWriteArrayList<>()).add(listener);
+        return () -> removeListener(taskId, listener);
     }
 
     /** 判断任务是否仍有本机实时执行通道，帮助重复请求直接接收当前任务进度。 */
@@ -47,13 +63,16 @@ public class TaskEventLivePublisher {
      */
     public void publish(TaskStreamEvent event) {
         Sinks.Many<TaskStreamEvent> channel = channels.get(event.event().getTaskId());
-        if (channel == null) {
-            return;
+        if (channel != null) {
+            channel.emitNext(event, Sinks.EmitFailureHandler.busyLooping(EMIT_RETRY_TIMEOUT));
         }
-        channel.emitNext(event, Sinks.EmitFailureHandler.busyLooping(EMIT_RETRY_TIMEOUT));
+        notifyListeners(event);
         if (isTerminal(event)) {
-            channel.emitComplete(Sinks.EmitFailureHandler.FAIL_FAST);
-            channels.remove(event.event().getTaskId(), channel);
+            if (channel != null) {
+                channel.emitComplete(Sinks.EmitFailureHandler.FAIL_FAST);
+                channels.remove(event.event().getTaskId(), channel);
+            }
+            listeners.remove(event.event().getTaskId());
         }
     }
 
@@ -62,6 +81,7 @@ public class TaskEventLivePublisher {
     public void close() {
         channels.values().forEach(channel -> channel.emitComplete(Sinks.EmitFailureHandler.FAIL_FAST));
         channels.clear();
+        listeners.clear();
     }
 
     private Sinks.Many<TaskStreamEvent> getOrCreateChannel(String taskId) {
@@ -73,5 +93,40 @@ public class TaskEventLivePublisher {
     private boolean isTerminal(TaskStreamEvent event) {
         AgentTaskEventType type = event.event().getType();
         return type == AgentTaskEventType.TASK_COMPLETED || type == AgentTaskEventType.TASK_FAILED;
+    }
+
+    /** 依次通知当前任务监听器；单个 SSE 连接异常不能影响其他连接和任务执行。 */
+    private void notifyListeners(TaskStreamEvent event) {
+        List<Consumer<TaskStreamEvent>> currentListeners = listeners.get(event.event().getTaskId());
+        if (currentListeners == null) {
+            return;
+        }
+        for (Consumer<TaskStreamEvent> listener : currentListeners) {
+            try {
+                listener.accept(event);
+            } catch (RuntimeException exception) {
+                removeListener(event.event().getTaskId(), listener);
+            }
+        }
+    }
+
+    /** 从任务监听列表中移除已经关闭的 SSE 连接。 */
+    private void removeListener(String taskId, Consumer<TaskStreamEvent> listener) {
+        CopyOnWriteArrayList<Consumer<TaskStreamEvent>> currentListeners = listeners.get(taskId);
+        if (currentListeners == null) {
+            return;
+        }
+        currentListeners.remove(listener);
+        if (currentListeners.isEmpty()) {
+            listeners.remove(taskId, currentListeners);
+        }
+    }
+
+    /** 普通事件监听器的可关闭引用。 */
+    @FunctionalInterface
+    public interface TaskEventSubscription extends AutoCloseable {
+
+        @Override
+        void close();
     }
 }

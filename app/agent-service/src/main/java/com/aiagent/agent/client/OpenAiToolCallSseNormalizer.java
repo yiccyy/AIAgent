@@ -48,7 +48,9 @@ final class OpenAiToolCallSseNormalizer {
     /** 在多个模型候选中定位工具调用续传片段，保证每个片段归属稳定。
      *
      * 执行步骤：1. 遍历所有模型候选；2. 按候选序号和工具序号识别续传片段；
-     * 3. 移除续传片段中的重复 id，避免 Spring AI 将其误判为新调用。
+     * 3. 首个无 id 片段补充稳定的内部 id；后续重复 id 只保留首个值。
+     * 为什么这样处理：Spring AI 会把首个片段直接转换为完整调用，
+     * 缺少 id 会触发 Optional.get 异常。
      */
     private boolean normalizeToolCalls(JsonNode rootNode) {
         JsonNode choicesNode = rootNode.path("choices");
@@ -82,11 +84,30 @@ final class OpenAiToolCallSseNormalizer {
                 continue;
             }
             String toolCallKey = choiceIndex + ":" + toolCallIndex;
-            if (!observedToolCallIndexes.add(toolCallKey) && toolCallObject.has("id")) {
+            boolean firstOccurrence = observedToolCallIndexes.add(toolCallKey);
+            if (firstOccurrence) {
+                if (!hasUsableId(toolCallObject)) {
+                    toolCallObject.put("id", syntheticToolCallId(choiceIndex, toolCallIndex));
+                    changed = true;
+                }
+                continue;
+            }
+            if (toolCallObject.has("id")) {
+                // 后续片段的 id 只用于确认调用归属，不能再次交给 Spring AI 作为新调用。
                 toolCallObject.remove("id");
                 changed = true;
             }
         }
         return changed;
+    }
+
+    /** 判断工具片段是否携带非空调用 id，空字符串同样视为缺失。 */
+    private boolean hasUsableId(ObjectNode toolCallObject) {
+        return toolCallObject.has("id") && !toolCallObject.path("id").asText().isBlank();
+    }
+
+    /** 为缺少调用 id 的首个片段生成稳定标识，保证同一响应内可被 Spring AI 正确合并。 */
+    private String syntheticToolCallId(long choiceIndex, long toolCallIndex) {
+        return "call-" + choiceIndex + "-" + toolCallIndex;
     }
 }
