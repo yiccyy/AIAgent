@@ -5,6 +5,7 @@ import com.aiagent.agent.client.OpenAiToolCallStreamInterceptor;
 import com.aiagent.agent.config.model.ModelExecutionScheduler;
 import com.aiagent.agent.config.properties.AppProperties.LlmProperties;
 import com.aiagent.agent.config.properties.AppProperties.ModelExecutionProperties;
+import com.aiagent.agent.context.ContextTokenEstimator;
 import com.aiagent.agent.llm.Llm;
 import com.aiagent.agent.llm.model.LlmChunk;
 import com.aiagent.agent.llm.model.LlmMessage;
@@ -32,6 +33,7 @@ import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.openai.OpenAiChatOptions;
@@ -50,6 +52,8 @@ public class SpringAiLlmGateway implements Llm {
 
     /** 延迟获取模型，避免服务启动时提前依赖供应商连接。 */
     private final Supplier<ChatModel> chatModelSupplier;
+    /** 无状态 Token 估算器，用于记录每轮模型请求的输入规模，不改变请求内容。 */
+    private static final ContextTokenEstimator CONTEXT_TOKEN_ESTIMATOR = new ContextTokenEstimator();
     private final AutoCloseable modelResource;
     private final ModelExecutionScheduler modelExecutionScheduler;
     private final ModelExecutionProperties modelExecutionProperties;
@@ -181,9 +185,11 @@ public class SpringAiLlmGateway implements Llm {
         return Flux.<LlmChunk>defer(() -> {
             Map<String, ToolCallAccumulator> toolCalls = new LinkedHashMap<>();
             Map<Integer, String> positionKeys = new HashMap<>();
+            AtomicBoolean usageLogged = new AtomicBoolean();
             return chatModel.stream(prompt)
                 .handle((ChatResponse response, reactor.core.publisher.SynchronousSink<LlmChunk> sink) ->
-                    collectChunk(response, sink, toolCalls, positionKeys))
+                    collectChunk(response, sink, toolCalls, positionKeys, taskId, modelRequestNumber,
+                        usageLogged))
                 .concatWith(Mono.<LlmChunk>fromSupplier(() -> LlmChunk.completed(toolCalls.values().stream()
                     .map(ToolCallAccumulator::toToolCall).toList())));
         });
@@ -191,7 +197,9 @@ public class SpringAiLlmGateway implements Llm {
 
     /** 收集 Spring AI 响应块，并在适配层内聚合工具调用参数。 */
     private void collectChunk(ChatResponse response, reactor.core.publisher.SynchronousSink<LlmChunk> sink,
-        Map<String, ToolCallAccumulator> toolCalls, Map<Integer, String> positionKeys) {
+        Map<String, ToolCallAccumulator> toolCalls, Map<Integer, String> positionKeys, String taskId,
+        int modelRequestNumber, AtomicBoolean usageLogged) {
+        logActualUsage(response, taskId, modelRequestNumber, usageLogged);
         if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
             return;
         }
@@ -209,6 +217,38 @@ public class SpringAiLlmGateway implements Llm {
             toolCalls.computeIfAbsent(key, ignored -> new ToolCallAccumulator(call.id(), call.type()))
                 .append(call);
         }
+    }
+
+    /** 记录供应商返回的真实 Token 用量；流式响应通常在末尾单独返回用量块。 */
+    private void logActualUsage(ChatResponse response, String taskId, int modelRequestNumber,
+        AtomicBoolean usageLogged) {
+        if (response == null || response.getMetadata() == null || response.getMetadata().getUsage() == null
+            || usageLogged.get()) {
+            return;
+        }
+        Usage usage = response.getMetadata().getUsage();
+        // Spring AI 对流末空 choices 可能生成全零用量；全零时不能当作供应商真实统计。
+        if (!hasPositiveTokens(usage)) {
+            return;
+        }
+        if (!usageLogged.compareAndSet(false, true)) {
+            return;
+        }
+        log.info("模型真实用量，taskId={}，modelRequestNumber={}，usageSource=PROVIDER，promptTokens={}，"
+                + "completionTokens={}，totalTokens={}，nativeUsage={}",
+            taskId, modelRequestNumber, usage.getPromptTokens(), usage.getCompletionTokens(),
+            usage.getTotalTokens(), usage.getNativeUsage());
+    }
+
+    /** 判断供应商用量对象是否至少包含一个有效 Token 数值。 */
+    private boolean hasPositiveTokens(Usage usage) {
+        return isPositive(usage.getPromptTokens()) || isPositive(usage.getCompletionTokens())
+            || isPositive(usage.getTotalTokens());
+    }
+
+    /** 判断 Token 数值是否有效，兼容 Spring AI 返回 null 的情况。 */
+    private boolean isPositive(Integer tokens) {
+        return tokens != null && tokens > 0;
     }
 
     /** 为没有稳定 ID 的工具分片按工具位置生成适配层内部关联键。 */
@@ -239,6 +279,8 @@ public class SpringAiLlmGateway implements Llm {
         }
         OpenAiChatOptions.Builder builder = openAiOptions.mutate();
         builder.toolCallbacks(callbacks);
+        // 1、要求兼容 OpenAI 协议的供应商在流末返回用量；2、没有用量时继续使用本地估算值。
+        builder.streamUsage(true);
         builder.extraBody(createThinkingOptions(thinkingMode));
         return builder.build();
     }
@@ -307,10 +349,11 @@ public class SpringAiLlmGateway implements Llm {
     /** 记录安全的请求元数据，避免适配器日志泄露提示词和工具参数。 */
     private void logModelRequest(String taskId, int modelRequestNumber, LlmRequest request) {
         String toolNames = request.tools().stream().map(ToolDefinition::name).collect(Collectors.joining(", "));
+        int estimatedInputTokens = CONTEXT_TOKEN_ESTIMATOR.estimateRequestTokens(request);
         log.info("模型请求，taskId={}，modelRequestNumber={}，thinkingMode={}，messageCount={}，"
-                + "toolCount={}，toolNames={}",
+                + "toolCount={}，estimatedInputTokens={}，toolNames={}",
             taskId, modelRequestNumber, request.thinkingMode(), request.messages().size(), request.tools().size(),
-            toolNames);
+            estimatedInputTokens, toolNames);
     }
 
     /** 计算模型流耗时，避免系统时间调整影响诊断结果。 */

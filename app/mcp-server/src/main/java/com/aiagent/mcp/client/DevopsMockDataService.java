@@ -2,6 +2,7 @@ package com.aiagent.mcp.client;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -28,6 +29,22 @@ public class DevopsMockDataService {
     private static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter MONI_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final Pattern QUERY_CLAUSE = Pattern.compile("^([\\w.]+)\\s*(=|~)\\s*(.+)$");
+    private static final Pattern SOURCE_LOG = Pattern.compile(
+        "^log\\.(info|warn|error)='(.*)' traceid='([^']+)'(?: dependency='([^']+)')?$");
+    private static final Pattern MID_VALUE = Pattern.compile("(?:\\bmid|用户)\\s*[:=：]\\s*(\\d+)");
+    private static final Pattern TRACE_MID = Pattern.compile("-m(\\d+)$");
+    private static final String AUTH_DEPENDENCY = "ogv.player.authunite-service-ogv";
+    private static final String PLAYER_SOURCE = "mock/player_rpc_logs.txt";
+    private static final String PLAYAUTH_SOURCE = "mock/playauth_rpc_logs.txt";
+    private static final List<ParameterPattern> PARAMETER_PATTERNS = List.of(
+        new ParameterPattern("ep_id", Pattern.compile("\\b(?:epId|ep_id|episode_id)\\s*[=:：]\\s*\\[?(\\d+)")),
+        new ParameterPattern("season_id", Pattern.compile("\\b(?:seasonId|season_id|sId)\\s*[=:：]\\s*\\[?(\\d+)")),
+        new ParameterPattern("aid", Pattern.compile("\\baid\\s*[=:：]\\s*\\[?(\\d+)")),
+        new ParameterPattern("cid", Pattern.compile("\\bcid\\s*[=:：]\\s*\\[?(\\d+)")),
+        new ParameterPattern("qn", Pattern.compile("\\bqn\\s*[=:：]\\s*\\[?(\\d+)")),
+        new ParameterPattern("build", Pattern.compile("\\bbuild\\s*[=:：]\\s*\\[?(\\d+)")),
+        new ParameterPattern("case_id", Pattern.compile("\\bcase_id\\s*[=:：]\\s*([A-Za-z0-9-]+)")),
+        new ParameterPattern("platform", Pattern.compile("\\bplatform\\s*[=:：]\\s*([A-Za-z0-9_-]+)")));
     private static final Set<String> ENVS = Set.of("uat", "pre", "prod");
     private static final Set<String> ZONES = Set.of("sh001", "sh004");
 
@@ -406,7 +423,150 @@ public class DevopsMockDataService {
             "color_instance_unhealthy_fallback", "uat_baseline_release_regression", "entry_e2e_vip_expired",
             "entry_e2e_coupon_not_supported", "entry_e2e_strategy_timeout", "entry_e2e_bangumi_latest_episode");
         names.forEach(name -> result.put(name, (ArrayNode) read("mock/scenario-" + name + ".json")));
+        result.putAll(readLinkedRpcScenarios());
         return result;
+    }
+
+    /** 加载 Python 评测使用的跨服务 Trace 场景，保证固定 TraceId 能直接命中 Java Mock。 */
+    private Map<String, ArrayNode> readLinkedRpcScenarios() {
+        Map<String, List<SourceLog>> playerLogs = readSourceLogs(PLAYER_SOURCE);
+        Map<String, List<SourceLog>> playauthLogs = readSourceLogs(PLAYAUTH_SOURCE);
+        Map<String, ArrayNode> result = new LinkedHashMap<>();
+        int index = 0;
+        for (Map.Entry<String, List<SourceLog>> item : playerLogs.entrySet()) {
+            index++;
+            List<LinkedLog> linkedLogs = linkScenario(item.getKey(), item.getValue(),
+                playauthLogs.getOrDefault(item.getKey(), List.of()));
+            int minuteOffset = (index - 1) % 60 + 1;
+            ArrayNode rows = objectMapper.createArrayNode();
+            for (int sequence = 1; sequence <= linkedLogs.size(); sequence++) {
+                rows.add(toLogNode(linkedLogs.get(sequence - 1), sequence, minuteOffset));
+            }
+            result.put("linked_rpc_" + String.format("%03d", index) + "_" + item.getKey(), rows);
+        }
+        return result;
+    }
+
+    /** 按 Python 的桥接规则重排入口日志和 playauth 内部日志，去掉重复的 RPC 桥接日志。 */
+    private List<LinkedLog> linkScenario(String traceId, List<SourceLog> playerLogs,
+        List<SourceLog> playauthLogs) {
+        List<LinkedLog> result = new ArrayList<>();
+        if (playauthLogs.isEmpty()) {
+            playerLogs.forEach(log -> result.add(new LinkedLog("main.bangumi.player-gateway", log)));
+            return result;
+        }
+        SourceLog bridge = playauthLogs.get(0);
+        if (!AUTH_DEPENDENCY.equals(bridge.dependency)) {
+            throw new IllegalStateException("评测 Mock 的 playauth 桥接日志不合法: " + traceId);
+        }
+        int bridgeIndex = findBridgeIndex(traceId, playerLogs, bridge);
+        playerLogs.subList(0, bridgeIndex).forEach(log -> result.add(
+            new LinkedLog("main.bangumi.player-gateway", log)));
+        playauthLogs.subList(1, playauthLogs.size()).forEach(log -> result.add(
+            new LinkedLog("main.bangumi.playauth-service", log)));
+        playerLogs.subList(bridgeIndex, playerLogs.size()).forEach(log -> result.add(
+            new LinkedLog("main.bangumi.player-gateway", log)));
+        return result;
+    }
+
+    private int findBridgeIndex(String traceId, List<SourceLog> playerLogs, SourceLog bridge) {
+        int bridgeIndex = -1;
+        for (int index = 0; index < playerLogs.size(); index++) {
+            SourceLog candidate = playerLogs.get(index);
+            if (bridge.message.equals(candidate.message) && AUTH_DEPENDENCY.equals(candidate.dependency)) {
+                if (bridgeIndex >= 0) {
+                    throw new IllegalStateException("评测 Mock 的 RPC 桥接日志不唯一: " + traceId);
+                }
+                bridgeIndex = index;
+            }
+        }
+        if (bridgeIndex < 0) {
+            throw new IllegalStateException("评测 Mock 缺少 RPC 桥接日志: " + traceId);
+        }
+        return bridgeIndex;
+    }
+
+    /** 解析原始日志源，只保留 Python EvaluationLogStore 对外暴露的字段。 */
+    private Map<String, List<SourceLog>> readSourceLogs(String path) {
+        Map<String, List<SourceLog>> result = new LinkedHashMap<>();
+        try (InputStream input = new ClassPathResource(path).getInputStream()) {
+            String content = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+            for (String line : content.lines().toList()) {
+                if (!line.startsWith("log.")) {
+                    continue;
+                }
+                Matcher matcher = SOURCE_LOG.matcher(line);
+                if (!matcher.matches()) {
+                    throw new IllegalStateException("评测 Mock 日志格式不合法: " + path);
+                }
+                SourceLog log = new SourceLog(matcher.group(1).toUpperCase(), matcher.group(2),
+                    matcher.group(3), matcher.group(4));
+                result.computeIfAbsent(log.traceId, ignored -> new ArrayList<>()).add(log);
+            }
+        } catch (IOException exception) {
+            throw new IllegalStateException("读取评测 Mock 日志失败: " + path, exception);
+        }
+        if (result.isEmpty()) {
+            throw new IllegalStateException("评测 Mock 日志为空: " + path);
+        }
+        return result;
+    }
+
+    /** 将原始日志转换成与 Python EvaluationLogStore 完全一致的查询行。 */
+    private ObjectNode toLogNode(LinkedLog linkedLog, int sequence, int minuteOffset) {
+        SourceLog source = linkedLog.source;
+        String appId = linkedLog.appId;
+        ObjectNode log = objectMapper.createObjectNode();
+        log.put("appid", appId);
+        log.put("traceId", source.traceId);
+        log.put("log.level", source.level);
+        log.put("log.msg", source.message);
+        log.put("path", appId.equals("main.bangumi.player-gateway")
+            ? "bilibili.pgc.gateway.player.v2.PlayURL/PlayView"
+            : "pgc.service.playauth.PlayAuth/PlayAuthUnite");
+        log.put("caller", appId.endsWith("gateway") ? "client" : "main.bangumi.player-gateway");
+        log.put("zone", "sh001");
+        log.put("host.deploy_env", "prod");
+        int hostSuffix = sequence % 8 + 1;
+        String hostName = appId.substring(appId.lastIndexOf('.') + 1) + "-" + String.format("%02d", hostSuffix);
+        log.put("host.name", hostName);
+        log.put("host.ip", "10.20.10." + hostSuffix);
+        log.put("color", "");
+        log.put("request_id", "req-" + source.traceId.substring(0, 8));
+        log.put("span_id", String.format("%016x", sequence));
+        log.put("cost_ms", 25 + sequence * 7);
+        log.put("code", "ERROR".equals(source.level) ? "-500" : "0");
+        log.put("mid", extractMid(source));
+        log.put("parameters", extractParameters(source.message));
+        log.put("secondsAgo", minuteOffset * 60 - sequence);
+        return log;
+    }
+
+    private int extractMid(SourceLog source) {
+        Matcher matcher = MID_VALUE.matcher(source.message);
+        if (matcher.find()) {
+            return Integer.parseInt(matcher.group(1));
+        }
+        Matcher traceMatcher = TRACE_MID.matcher(source.traceId);
+        return traceMatcher.find() ? Integer.parseInt(traceMatcher.group(1)) : 0;
+    }
+
+    private String extractParameters(String message) {
+        ObjectNode parameters = objectMapper.createObjectNode();
+        for (ParameterPattern item : PARAMETER_PATTERNS) {
+            Matcher matcher = item.pattern.matcher(message);
+            if (!matcher.find()) {
+                continue;
+            }
+            String value = matcher.group(1);
+            if (value.chars().allMatch(Character::isDigit)) {
+                // Python 整数没有固定宽度，aid/cid 可能超过 int 范围，因此按 long 保留原值。
+                parameters.put(item.name, Long.parseLong(value));
+            } else {
+                parameters.put(item.name, value);
+            }
+        }
+        return parameters.isEmpty() ? "" : parameters.toString();
     }
 
     private JsonNode read(String path) {
@@ -603,6 +763,41 @@ public class DevopsMockDataService {
 
     private boolean containsText(ArrayNode values, String expected) {
         return containsText((JsonNode) values, expected);
+    }
+
+    /** 原始评测日志的最小结构；依赖字段只用于 Java 侧重建跨服务顺序。 */
+    private static final class SourceLog {
+        private final String level;
+        private final String message;
+        private final String traceId;
+        private final String dependency;
+
+        private SourceLog(String level, String message, String traceId, String dependency) {
+            this.level = level;
+            this.message = message;
+            this.traceId = traceId;
+            this.dependency = dependency;
+        }
+    }
+
+    private static final class LinkedLog {
+        private final String appId;
+        private final SourceLog source;
+
+        private LinkedLog(String appId, SourceLog source) {
+            this.appId = appId;
+            this.source = source;
+        }
+    }
+
+    private static final class ParameterPattern {
+        private final String name;
+        private final Pattern pattern;
+
+        private ParameterPattern(String name, Pattern pattern) {
+            this.name = name;
+            this.pattern = pattern;
+        }
     }
 
     private double round(double value) {

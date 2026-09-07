@@ -1,6 +1,7 @@
 package com.aiagent.agent.task.event;
 
 import com.aiagent.agent.task.enums.TaskOutcome;
+import com.aiagent.agent.task.model.AnswerClaim;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import lombok.AllArgsConstructor;
@@ -40,6 +41,8 @@ public class AgentTaskEvent {
     private final Boolean success;
     private final Integer modelRequestCount;
     private final List<ToolExecutionResponse> toolExecutions;
+    /** 最终回答中经过 Harness 校验的断言和证据引用。 */
+    private final List<AnswerClaim> answerClaims;
     /** 当前任务经过 Harness 接受的业务结果。 */
     private final TaskOutcome outcome;
     /** 等待用户确认时需要保存的结构化数据。 */
@@ -132,9 +135,18 @@ public class AgentTaskEvent {
     /** 创建带业务结果的任务完成事件，保证任务收尾不再猜测默认结果。 */
     public static AgentTaskEvent taskCompleted(String taskId, String answer, int modelRequestCount,
         List<ToolExecutionResponse> toolExecutions, Long elapsedMillis, TaskOutcome outcome, String waitingData) {
+        return taskCompleted(taskId, answer, modelRequestCount, toolExecutions, elapsedMillis, outcome, waitingData,
+            List.of());
+    }
+
+    /** 创建带结构化证据引用的任务完成事件，供实时展示和断线恢复使用。 */
+    public static AgentTaskEvent taskCompleted(String taskId, String answer, int modelRequestCount,
+        List<ToolExecutionResponse> toolExecutions, Long elapsedMillis, TaskOutcome outcome, String waitingData,
+        List<AnswerClaim> answerClaims) {
         return AgentTaskEvent.builder().type(AgentTaskEventType.TASK_COMPLETED).taskId(taskId).answer(answer)
             .modelRequestCount(modelRequestCount).toolExecutions(List.copyOf(toolExecutions))
-            .elapsedMillis(elapsedMillis).outcome(outcome).waitingData(waitingData).build();
+            .elapsedMillis(elapsedMillis).outcome(outcome).waitingData(waitingData)
+            .answerClaims(answerClaims == null ? List.of() : List.copyOf(answerClaims)).build();
     }
 
     /** 创建不泄露内部细节的任务失败事件，供客户端结束当前任务。 */

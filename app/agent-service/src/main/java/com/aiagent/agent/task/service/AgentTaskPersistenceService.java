@@ -22,6 +22,8 @@ import com.aiagent.agent.task.enums.TaskOutcome;
 import com.aiagent.agent.task.enums.TaskStatus;
 import com.aiagent.agent.task.model.TaskResult;
 import com.aiagent.agent.task.model.TaskStartResult;
+import com.aiagent.agent.task.model.AnswerClaim;
+import com.aiagent.agent.task.entity.AnswerClaimEntity;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -294,6 +296,7 @@ public class AgentTaskPersistenceService {
             return TaskStartResult.existing(existingTask);
         }
         ConversationEntity conversation = lockAvailableConversation(userContext, conversationId);
+        validateCurrentProblem(conversation, request.currentProblemId());
         validatePreviousAssistantMessage(conversationId, request.previousAssistantMessageId());
         String taskId = UUID.randomUUID().toString();
         LocalDateTime now = LocalDateTime.now();
@@ -311,13 +314,14 @@ public class AgentTaskPersistenceService {
         ConversationEntity conversation, ProblemEntity problem, CreateTaskRequest request, String idempotencyKey,
         String taskId, String systemPrompt, LocalDateTime now) {
         String conversationId = conversation.getId();
-        ConversationMessageEntity systemMessage = insertCompletedMessage(conversationId,
+        String problemId = problem == null ? null : problem.getId();
+        ConversationMessageEntity systemMessage = insertCompletedMessage(conversationId, problemId,
             conversation.getNextSequence(), taskId, null, MessageRole.SYSTEM,
             systemPrompt, now);
-        ConversationMessageEntity userMessage = insertCompletedMessage(conversationId,
+        ConversationMessageEntity userMessage = insertCompletedMessage(conversationId, problemId,
             conversation.getNextSequence() + 1, taskId, request.previousAssistantMessageId(),
             MessageRole.USER, request.content().trim(), now);
-        ConversationMessageEntity assistantMessage = insertPendingAssistant(conversationId,
+        ConversationMessageEntity assistantMessage = insertPendingAssistant(conversationId, problemId,
             conversation.getNextSequence() + 2, taskId, userMessage.getId(), now);
         AgentTaskEntity task = insertTask(userContext, conversationId,
             problem == null ? null : problem.getId(), idempotencyKey,
@@ -343,6 +347,7 @@ public class AgentTaskPersistenceService {
         taskResult.toolExecutions().forEach(result ->
             toolExecutionLifecycleService.saveCompletedExecutionInCurrentTransaction(currentTask, result, now));
         toolExecutionLifecycleService.completeUnfinishedExecutionsInCurrentTransaction(currentTask.getId(), now);
+        persistAnswerClaims(currentTask, taskResult.answerClaims(), now);
         updateProblemAfterTask(currentTask, taskResult, now);
         boolean succeeded = TaskStatus.COMPLETED.name().equals(taskResult.status());
         conversationMapper.updateUserMessageContextUsage(currentTask.getUserMessageId(), currentTask.getId(),
@@ -357,7 +362,7 @@ public class AgentTaskPersistenceService {
     /**
      * 在持久化边界再次校验任务结果，防止调用方绕过 AgentLoop 直接改变 Problem 状态。
      * 执行步骤：1、完成任务必须携带合法结果；2、等待确认必须携带等待数据；
-     * 3、RESOLVED 必须已经通过数据库最终原因门禁；4、非完成任务不得携带业务结果。
+     * 3、排查回答必须包含经过 Harness 校验的断言；4、非完成任务不得携带业务结果。
      */
     private void validateTaskOutcome(AgentTaskEntity task, TaskResult result) {
         boolean completed = TaskStatus.COMPLETED.name().equals(result.status());
@@ -377,9 +382,37 @@ public class AgentTaskPersistenceService {
             && (result.waitingData() == null || result.waitingData().isBlank())) {
             throw AgentException.conflict("等待用户确认的任务缺少等待数据");
         }
+        if (task.getProblemId() != null && result.answerClaims().isEmpty()) {
+            throw AgentException.conflict("问题排查完成结果缺少经过证据校验的回答断言");
+        }
         if (outcome == TaskOutcome.RESOLVED
             && !conversationMapper.hasAcceptedFinalReason(task.getId())) {
             throw AgentException.conflict("最终原因尚未通过证据门禁，不能解决 Problem");
+        }
+    }
+
+    /** 1、写入回答断言；2、写入每条断言引用的证据关系；
+     * 3、与任务终态共用同一事务。 */
+    private void persistAnswerClaims(AgentTaskEntity task, List<AnswerClaim> claims, LocalDateTime now) {
+        if (claims == null || claims.isEmpty()) {
+            return;
+        }
+        if (task.getProblemId() == null) {
+            throw AgentException.conflict("知识答疑任务不能写入问题证据断言");
+        }
+        for (AnswerClaim claim : claims) {
+            AnswerClaimEntity entity = new AnswerClaimEntity();
+            entity.setTaskId(task.getId());
+            entity.setProblemId(task.getProblemId());
+            entity.setClaimNo(claim.claimNo());
+            entity.setClaimType(claim.type());
+            entity.setClaimText(claim.text());
+            entity.setCreatedAt(now);
+            conversationMapper.insertAnswerClaim(entity);
+            for (Long evidenceId : claim.evidenceIds()) {
+                conversationMapper.insertAnswerClaimEvidence(task.getId(), task.getProblemId(), entity.getId(),
+                    evidenceId, now);
+            }
         }
     }
 
@@ -448,12 +481,13 @@ public class AgentTaskPersistenceService {
     }
 
     /** 1、创建已完成消息；2、默认不加入后续上下文。 */
-    private ConversationMessageEntity insertCompletedMessage(String conversationId, long sequenceNo,
+    private ConversationMessageEntity insertCompletedMessage(String conversationId, String problemId, long sequenceNo,
         String taskId, Long previousMessageId, MessageRole role, String content, LocalDateTime now) {
         ConversationMessageEntity message = new ConversationMessageEntity();
         message.setConversationId(conversationId);
         message.setSequenceNo(sequenceNo);
         message.setTaskId(taskId);
+        message.setProblemId(problemId);
         message.setPreviousMessageId(previousMessageId);
         message.setRole(role.name());
         message.setStatus(MessageStatus.COMPLETED.name());
@@ -466,12 +500,13 @@ public class AgentTaskPersistenceService {
     }
 
     /** 1、创建助手回答占位；2、任务成功前不加入后续上下文。 */
-    private ConversationMessageEntity insertPendingAssistant(String conversationId, long sequenceNo,
+    private ConversationMessageEntity insertPendingAssistant(String conversationId, String problemId, long sequenceNo,
         String taskId, Long previousMessageId, LocalDateTime now) {
         ConversationMessageEntity message = new ConversationMessageEntity();
         message.setConversationId(conversationId);
         message.setSequenceNo(sequenceNo);
         message.setTaskId(taskId);
+        message.setProblemId(problemId);
         message.setPreviousMessageId(previousMessageId);
         message.setRole(MessageRole.ASSISTANT.name());
         message.setStatus(MessageStatus.PENDING.name());
@@ -627,6 +662,17 @@ public class AgentTaskPersistenceService {
             return ProblemAction.valueOf(action.trim().toUpperCase());
         } catch (IllegalArgumentException exception) {
             throw AgentException.invalidRequest("problemAction 只能是 CONTINUE 或 NEW");
+        }
+    }
+
+    /** 校验客户端看到的问题仍是会话当前问题，避免并发切换导致任务错误归属。 */
+    private void validateCurrentProblem(ConversationEntity conversation, String currentProblemId) {
+        if (currentProblemId == null || currentProblemId.isBlank()) {
+            return;
+        }
+        String activeProblemId = conversation.getActiveProblemId();
+        if (!currentProblemId.equals(activeProblemId)) {
+            throw AgentException.conflict("当前问题已经变化，请刷新后重新提交");
         }
     }
 

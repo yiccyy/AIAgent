@@ -54,7 +54,7 @@ app:
     # 生产环境通过 QWEN_API_KEY 或配置中心注入，禁止把密钥写入仓库。
     api-key: 'sk-e3a48206756848f7b57ca32598e9fb3b'
     base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
-    model: qwen3.7-flash
+    model: deepseek-v4-flash-0731
     # 简单排障默认关闭思考模式；复杂任务后续可按策略动态开启。
     thinking-enabled: false
     # 只有动态策略升级到深度思考时使用，限制复杂分支的额外延迟。

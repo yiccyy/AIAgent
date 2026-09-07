@@ -2,7 +2,9 @@ package com.aiagent.agent.client;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -11,6 +13,7 @@ import tools.jackson.databind.node.ObjectNode;
  * 归一化 OpenAI 兼容接口的流式工具调用片段。
  */
 @RequiredArgsConstructor
+@Slf4j
 final class OpenAiToolCallSseNormalizer {
 
     private static final String SSE_DATA_PREFIX = "data:";
@@ -18,6 +21,8 @@ final class OpenAiToolCallSseNormalizer {
 
     private final ObjectMapper objectMapper;
     private final Set<String> observedToolCallIndexes = new HashSet<>();
+    /** 一个响应只记录一次原始用量，避免每个流分片重复写日志。 */
+    private final AtomicBoolean usageLogged = new AtomicBoolean();
 
     /** 归一化模型 SSE 工具调用片段，保证 Agent 能正确聚合跨数据块的调用参数。
      *
@@ -34,6 +39,7 @@ final class OpenAiToolCallSseNormalizer {
         }
         try {
             JsonNode rootNode = objectMapper.readTree(payload);
+            logUsage(rootNode);
             if (!normalizeToolCalls(rootNode)) {
                 return line;
             }
@@ -43,6 +49,17 @@ final class OpenAiToolCallSseNormalizer {
             // 兼容层不能覆盖 SDK 自身的协议校验，无法解析时保留原始数据交给下游处理。
             return line;
         }
+    }
+
+    /** 记录供应商原始 SSE 中的真实用量，绕过兼容层对流末空 choices 的错误归零。 */
+    private void logUsage(JsonNode rootNode) {
+        JsonNode usageNode = rootNode.path("usage");
+        if (!usageNode.isObject() || !usageLogged.compareAndSet(false, true)) {
+            return;
+        }
+        log.info("模型原始真实用量，usageSource=RAW_SSE，promptTokens={}，completionTokens={}，totalTokens={}",
+            usageNode.path("prompt_tokens").asInt(0), usageNode.path("completion_tokens").asInt(0),
+            usageNode.path("total_tokens").asInt(0));
     }
 
     /** 在多个模型候选中定位工具调用续传片段，保证每个片段归属稳定。

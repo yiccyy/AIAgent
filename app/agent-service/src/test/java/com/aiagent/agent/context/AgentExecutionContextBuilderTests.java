@@ -7,6 +7,7 @@ import com.aiagent.agent.common.user.UserRequestContext;
 import com.aiagent.agent.conversation.cache.ConversationCacheData;
 import com.aiagent.agent.conversation.cache.ConversationCacheMessage;
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
+import com.aiagent.agent.conversation.entity.ConversationSummaryEntity;
 import com.aiagent.agent.conversation.service.ConversationCacheService;
 import com.aiagent.agent.conversation.service.ConversationQueryService;
 import com.aiagent.agent.conversation.service.ConversationSummaryService;
@@ -111,6 +112,44 @@ class AgentExecutionContextBuilderTests {
             .containsExactly("历史问题", "历史回答");
     }
 
+    @Test
+    void shouldExcludeMessagesFromOtherProblemInProblemMode() {
+        // 1、准备同一会话下两个 Problem 的历史；2、构建当前 Problem 上下文；
+        // 3、确认旧问题事实不会进入当前模型请求。
+        ConversationCacheService cacheService = mock(ConversationCacheService.class);
+        ConversationQueryService queryService = mock(ConversationQueryService.class);
+        ConversationSummaryService summaryService = mock(ConversationSummaryService.class);
+        ConversationProperties conversationProperties = new ConversationProperties();
+        ToolCallProperties toolCallProperties = new ToolCallProperties();
+        AgentExecutionContextBuilder contextBuilder = new AgentExecutionContextBuilder(cacheService, queryService,
+            summaryService, conversationProperties, toolCallProperties,
+            new ToolCallComparisonKeyGenerator(new ObjectMapper()), new ContextTokenEstimator());
+        TaskStartResult taskStart = taskStartResult();
+        taskStart.task().setProblemId("problem-current");
+        when(cacheService.loadRecentMessagesReactive(any(UserRequestContext.class), eq("conversation")))
+            .thenReturn(Mono.just(ConversationCacheData.empty()));
+        ConversationMessageEntity oldFact = databaseMessage(1, "USER", "旧问题事实", true, "COMPLETED");
+        oldFact.setProblemId("problem-old");
+        ConversationMessageEntity oldConclusion = databaseMessage(2, "ASSISTANT", "旧问题结论", true, "COMPLETED");
+        oldConclusion.setProblemId("problem-old");
+        ConversationMessageEntity currentHistory = databaseMessage(3, "USER", "当前问题历史", true, "COMPLETED");
+        currentHistory.setProblemId("problem-current");
+        when(queryService.listAllMessagesReactive("conversation"))
+            .thenReturn(Mono.just(List.of(oldFact, oldConclusion, currentHistory)));
+        ConversationSummaryEntity conversationSummary = new ConversationSummaryEntity();
+        conversationSummary.setLastSummarizedSequence(100L);
+        when(queryService.findLatestSummaryReactive("conversation"))
+            .thenReturn(Mono.just(Optional.of(conversationSummary)));
+        when(cacheService.rebuildCacheReactive(any(UserRequestContext.class), eq("conversation"), anyList(),
+            isNull(), eq(100L))).thenReturn(Mono.empty());
+
+        StepVerifier.create(contextBuilder.buildContextReactive(new UserRequestContext("tenant", "user"), taskStart))
+            .assertNext(context -> assertThat(context.getMessages()).extracting(LlmMessage::content)
+                .doesNotContain("旧问题事实", "旧问题结论")
+                .contains("当前问题历史"))
+            .verifyComplete();
+    }
+
     /** 1、创建持久化运行；2、关联当前用户和助手消息。 */
     private TaskStartResult taskStartResult() {
         AgentTaskEntity task = new AgentTaskEntity();
@@ -131,6 +170,12 @@ class AgentExecutionContextBuilderTests {
     private ConversationCacheMessage cacheMessage(Long id, long sequence, String role,
         String status, String content, boolean eligible) {
         return new ConversationCacheMessage(id, sequence, "old-task", null, role, status, content, eligible);
+    }
+
+    /** 构造带问题归属的缓存消息，验证多问题会话的上下文隔离。 */
+    private ConversationCacheMessage cacheMessage(Long id, long sequence, String taskId, String problemId,
+        String role, String status, String content, boolean eligible) {
+        return new ConversationCacheMessage(id, sequence, taskId, problemId, null, role, status, content, eligible);
     }
 
     /** 1、构造数据库历史消息；2、保留缓存重建所需的状态字段。 */

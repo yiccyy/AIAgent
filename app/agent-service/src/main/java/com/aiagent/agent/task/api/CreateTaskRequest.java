@@ -23,10 +23,12 @@ public final class CreateTaskRequest {
     private final LocalDateTime queryStartAt;
     private final LocalDateTime queryEndAt;
     private final String problemAction;
+    /** 客户端提交时看到的问题标识，用于阻止页面切换后消息落到错误问题。 */
+    private final String currentProblemId;
 
     public CreateTaskRequest(@JsonProperty("content") String content,
         @JsonProperty("previousAssistantMessageId") Long previousAssistantMessageId) {
-        this(content, previousAssistantMessageId, null, null, null, null);
+        this(content, previousAssistantMessageId, null, null, null, null, null);
     }
 
     public CreateTaskRequest(@JsonProperty("content") String content,
@@ -34,7 +36,16 @@ public final class CreateTaskRequest {
         @JsonProperty("queryTimezone") String queryTimezone,
         @JsonProperty("queryStartAt") LocalDateTime queryStartAt,
         @JsonProperty("queryEndAt") LocalDateTime queryEndAt) {
-        this(content, previousAssistantMessageId, queryTimezone, queryStartAt, queryEndAt, null);
+        this(content, previousAssistantMessageId, queryTimezone, queryStartAt, queryEndAt, null, null);
+    }
+
+    public CreateTaskRequest(@JsonProperty("content") String content,
+        @JsonProperty("previousAssistantMessageId") Long previousAssistantMessageId,
+        @JsonProperty("queryTimezone") String queryTimezone,
+        @JsonProperty("queryStartAt") LocalDateTime queryStartAt,
+        @JsonProperty("queryEndAt") LocalDateTime queryEndAt,
+        @JsonProperty("problemAction") String problemAction) {
+        this(content, previousAssistantMessageId, queryTimezone, queryStartAt, queryEndAt, problemAction, null);
     }
 
     @JsonCreator
@@ -43,13 +54,15 @@ public final class CreateTaskRequest {
         @JsonProperty("queryTimezone") String queryTimezone,
         @JsonProperty("queryStartAt") LocalDateTime queryStartAt,
         @JsonProperty("queryEndAt") LocalDateTime queryEndAt,
-        @JsonProperty("problemAction") String problemAction) {
+        @JsonProperty("problemAction") String problemAction,
+        @JsonProperty("currentProblemId") String currentProblemId) {
         this.content = content;
         this.previousAssistantMessageId = previousAssistantMessageId;
         this.queryTimezone = queryTimezone;
         this.queryStartAt = queryStartAt;
         this.queryEndAt = queryEndAt;
         this.problemAction = problemAction;
+        this.currentProblemId = currentProblemId;
     }
 
     @JsonProperty("content")
@@ -76,5 +89,9 @@ public final class CreateTaskRequest {
 
     public String problemAction() {
         return problemAction;
+    }
+
+    public String currentProblemId() {
+        return currentProblemId;
     }
 }

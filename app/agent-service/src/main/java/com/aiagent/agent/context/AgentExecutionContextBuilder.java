@@ -66,10 +66,11 @@ public class AgentExecutionContextBuilder {
         TaskStartResult taskStartResult) {
         ConversationCacheData cacheData = conversationCacheService.loadRecentMessages(userContext,
             taskStartResult.task().getConversationId());
-        if (canUseCachedConversation(cacheData)) {
-            List<ConversationMessageEntity> history = selectCachedHistory(cacheData);
-            if (fitsContextLimit(taskStartResult, cacheData.summary(), history)) {
-                return createExecutionContext(taskStartResult, cacheData.summary(), history);
+        if (resolveMode(taskStartResult) == ConversationMode.KNOWLEDGE && canUseCachedConversation(cacheData)) {
+            List<ConversationMessageEntity> history = selectCachedHistory(cacheData, taskStartResult);
+            String summary = scopedSummary(taskStartResult, cacheData.summary());
+            if (fitsContextLimit(taskStartResult, summary, history)) {
+                return createExecutionContext(taskStartResult, summary, history);
             }
         }
         return buildContextFromDatabase(userContext, taskStartResult);
@@ -90,10 +91,15 @@ public class AgentExecutionContextBuilder {
             log.warn("会话缓存修复失败，将继续使用 MySQL 上下文，conversationId={}",
                 conversationId, exception);
         }
-        List<ConversationMessageEntity> eligible = selectMessagesAfterSummary(allMessages, latestSummary);
-        String summary = latestSummary == null ? null : latestSummary.getContent();
+        List<ConversationMessageEntity> eligible = selectMessagesAfterSummary(allMessages, latestSummary,
+            taskStartResult);
+        String summary = scopedSummary(taskStartResult, latestSummary == null ? null : latestSummary.getContent());
         if (fitsContextLimit(taskStartResult, summary, eligible)) {
             return createExecutionContext(taskStartResult, summary, eligible);
+        }
+        if (resolveMode(taskStartResult) == ConversationMode.PROBLEM) {
+            throw AgentException.conflict(
+                "当前问题上下文超过长度限制，请缩小问题范围或新建会话");
         }
         ConversationSummaryResult result = summaryService.summarizeForContext(conversationId, allMessages,
             latestSummary, taskStartResult.task().getSystemPromptContent(), taskStartResult.userMessage().getContent());
@@ -117,7 +123,7 @@ public class AgentExecutionContextBuilder {
     private Mono<AgentExecutionContext> chooseContextSourceReactive(UserRequestContext userContext,
         TaskStartResult taskStartResult,
         ConversationCacheData cacheData) {
-        return canUseCachedConversation(cacheData)
+        return resolveMode(taskStartResult) == ConversationMode.KNOWLEDGE && canUseCachedConversation(cacheData)
             ? buildFromCacheReactive(taskStartResult, cacheData)
             : buildFromDatabaseReactive(userContext, taskStartResult);
     }
@@ -137,20 +143,24 @@ public class AgentExecutionContextBuilder {
         // Redis 命中时，短期会话记忆由 Hash.summary 加上 List 最近 12 个用户轮次组成；
         // 当前 history 已由缓存服务按轮次截取，summary 则在 createExecutionContext 中拼接。
         // 条件判断：只保留完成、允许进入上下文且没有被摘要覆盖的缓存消息。
-        List<ConversationMessageEntity> history = selectCachedHistory(cacheData);
-        if (!fitsContextLimit(taskStartResult, cacheData.summary(), history)) {
+        List<ConversationMessageEntity> history = selectCachedHistory(cacheData, taskStartResult);
+        String summary = scopedSummary(taskStartResult, cacheData.summary());
+        if (!fitsContextLimit(taskStartResult, summary, history)) {
             UserRequestContext userContext = new UserRequestContext(taskStartResult.task().getTenantId(),
                 taskStartResult.task().getUserId());
             return buildFromDatabaseReactive(userContext, taskStartResult);
         }
-        return Mono.just(createExecutionContext(taskStartResult, cacheData.summary(), history));
+        return Mono.just(createExecutionContext(taskStartResult, summary, history));
     }
 
     /** 从缓存消息中筛选本轮可以交给模型的历史内容，并转换为数据库消息结构。 */
-    private List<ConversationMessageEntity> selectCachedHistory(ConversationCacheData cacheData) {
+    private List<ConversationMessageEntity> selectCachedHistory(ConversationCacheData cacheData,
+        TaskStartResult taskStartResult) {
         return cacheData.messages().stream()
             .filter(this::canUseCachedMessage)
-            .filter(message -> message.sequenceNo() > cacheData.lastSummarizedSequence())
+            .filter(message -> matchesProblem(message.problemId(), taskStartResult))
+            .filter(message -> message.sequenceNo() > summarySequence(
+                cacheData.lastSummarizedSequence(), taskStartResult))
             .map(this::toMessageEntity)
             .toList();
     }
@@ -182,10 +192,16 @@ public class AgentExecutionContextBuilder {
     private Mono<AgentExecutionContext> buildDatabaseContextReactive(UserRequestContext userContext,
         TaskStartResult taskStartResult, List<ConversationMessageEntity> allMessages,
         ConversationSummaryEntity latestSummary) {
-        List<ConversationMessageEntity> eligible = selectMessagesAfterSummary(allMessages, latestSummary);
+        List<ConversationMessageEntity> eligible = selectMessagesAfterSummary(allMessages, latestSummary,
+            taskStartResult);
         String summaryContent = latestSummary == null ? null : latestSummary.getContent();
+        summaryContent = scopedSummary(taskStartResult, summaryContent);
         if (fitsContextLimit(taskStartResult, summaryContent, eligible)) {
             return Mono.just(createExecutionContext(taskStartResult, summaryContent, eligible));
+        }
+        if (resolveMode(taskStartResult) == ConversationMode.PROBLEM) {
+            return Mono.error(AgentException.conflict(
+                "当前问题上下文超过长度限制，请缩小问题范围或新建会话"));
         }
         String conversationId = taskStartResult.task().getConversationId();
         Mono<ConversationSummaryResult> summaryResult = summaryService.summarizeForContextReactive(
@@ -264,13 +280,35 @@ public class AgentExecutionContextBuilder {
 
     /** 选择尚未被摘要覆盖且允许进入模型上下文的用户和助手消息。 */
     private List<ConversationMessageEntity> selectMessagesAfterSummary(List<ConversationMessageEntity> messages,
-        ConversationSummaryEntity summary) {
-        long lastSummarizedSequence = summary == null ? 0 : summary.getLastSummarizedSequence();
+        ConversationSummaryEntity summary, TaskStartResult taskStartResult) {
+        long baseSummarySequence = summary == null ? 0 : summary.getLastSummarizedSequence();
+        long lastSummarizedSequence = summarySequence(baseSummarySequence, taskStartResult);
         // 条件判断：排除失败消息、内部消息和已被摘要覆盖的历史内容。
         return messages.stream()
             .filter(this::canUseDatabaseMessage)
+            .filter(message -> matchesProblem(message.getProblemId(), taskStartResult))
             .filter(message -> message.getSequenceNo() > lastSummarizedSequence)
             .toList();
+    }
+
+    /** 问题模式没有问题级摘要，必须保留该问题的完整历史。
+     * 这样才能支持同一问题跨多轮任务继续排查，避免被会话级摘要游标截断。 */
+    private long summarySequence(long sequence, TaskStartResult taskStartResult) {
+        return resolveMode(taskStartResult) == ConversationMode.PROBLEM ? 0 : sequence;
+    }
+
+    /** 问题排查只读取当前 Problem 的消息；知识答疑沿用会话级上下文。 */
+    private boolean matchesProblem(String messageProblemId, TaskStartResult taskStartResult) {
+        if (resolveMode(taskStartResult) != ConversationMode.PROBLEM) {
+            return true;
+        }
+        return taskStartResult.task().getProblemId() != null
+            && taskStartResult.task().getProblemId().equals(messageProblemId);
+    }
+
+    /** 问题摘要暂不复用会话级摘要，避免新问题继承旧问题的压缩结论。 */
+    private String scopedSummary(TaskStartResult taskStartResult, String summary) {
+        return resolveMode(taskStartResult) == ConversationMode.PROBLEM ? null : summary;
     }
 
     /** 判断缓存消息是否已完成且属于可参与模型推理的用户或助手消息。 */
@@ -293,6 +331,7 @@ public class AgentExecutionContextBuilder {
         entity.setId(message.messageId());
         entity.setSequenceNo(message.sequenceNo());
         entity.setTaskId(message.taskId());
+        entity.setProblemId(message.problemId());
         entity.setPreviousMessageId(message.previousMessageId());
         entity.setRole(message.role());
         entity.setStatus(message.status());

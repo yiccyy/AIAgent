@@ -12,6 +12,7 @@ import com.aiagent.agent.config.task.AgentExecutionScheduler;
 import com.aiagent.agent.config.tool.ToolExecutionScheduler;
 import com.aiagent.agent.conversation.enums.ConversationMode;
 import com.aiagent.agent.problem.service.EvidenceRegistrationService;
+import com.aiagent.agent.problem.service.FinalAnswerProtocolService;
 import com.aiagent.agent.problem.service.FinalReasonGateService;
 import com.aiagent.agent.task.enums.TaskOutcome;
 import com.aiagent.agent.task.event.AgentTaskEvent;
@@ -19,6 +20,7 @@ import com.aiagent.agent.task.event.AgentTaskStage;
 import com.aiagent.agent.task.event.ToolExecutionResponse;
 import com.aiagent.agent.task.service.ToolDisplayResolver;
 import com.aiagent.agent.task.service.ToolExecutionLifecycleService;
+import com.aiagent.agent.task.model.AnswerClaim;
 import com.aiagent.agent.tool.api.ToolRuntime;
 import com.aiagent.agent.tool.model.PreparedToolExecution;
 import com.aiagent.agent.tool.model.ToolCall;
@@ -77,13 +79,21 @@ public class AgentLoopService {
     private static final Set<String> FIRST_ROUND_TOOL_ALLOWLIST = Set.of(
         ToolBatchDependencyPlanner.FIND_SERVICE_ENTRY_TOOL_NAME, ToolRuntime.SUBMIT_TASK_OUTCOME);
     private static final int MAX_TASK_OUTCOME_RETRIES = 2;
+    private static final int MAX_FINAL_ANSWER_RETRIES = 2;
+    private static final String FINAL_ANSWER_PROTOCOL_PROMPT =
+        "最终回答必须只返回 JSON 对象，不得输出 Markdown 或普通文本。格式为："
+            + "{\"claims\":[{\"type\":\"FACT|CONCLUSION|LIMITATION|NEXT_STEP\","
+            + "\"text\":\"断言\",\"evidenceIds\":[1]}]}。"
+            + "除 LIMITATION 外每条断言至少引用一条当前问题证据；"
+            + "证据不足只能使用 LIMITATION。";
 
     /** 深度思考只能由确定性运行结果触发，首轮入口定位永远使用 FAST。 */
     private enum ThinkingUpgradeReason {
         TASK_OUTCOME_MISSING,
         TOOL_CALL_REJECTED,
         TOOL_RESULT_INVALID,
-        EVIDENCE_GATE_REJECTED
+        EVIDENCE_GATE_REJECTED,
+        FINAL_ANSWER_INVALID
     }
 
     private final Llm llm;
@@ -94,6 +104,7 @@ public class AgentLoopService {
     private final AgentExecutionScheduler agentExecutionScheduler;
     private final ToolExecutionLifecycleService toolExecutionLifecycleService;
     private final EvidenceRegistrationService evidenceRegistrationService;
+    private final FinalAnswerProtocolService finalAnswerProtocolService;
     private final FinalReasonGateService finalReasonGateService;
     private final ToolResultFormatter toolResultFormatter;
     private final ToolBatchDependencyPlanner toolBatchDependencyPlanner;
@@ -103,6 +114,7 @@ public class AgentLoopService {
         ToolExecutionScheduler toolExecutionScheduler, AgentExecutionScheduler agentExecutionScheduler,
         ToolExecutionLifecycleService toolExecutionLifecycleService,
         EvidenceRegistrationService evidenceRegistrationService,
+        FinalAnswerProtocolService finalAnswerProtocolService,
         FinalReasonGateService finalReasonGateService, ToolResultFormatter toolResultFormatter,
         ToolBatchDependencyPlanner toolBatchDependencyPlanner) {
         this.llm = llm;
@@ -113,6 +125,7 @@ public class AgentLoopService {
         this.agentExecutionScheduler = agentExecutionScheduler;
         this.toolExecutionLifecycleService = toolExecutionLifecycleService;
         this.evidenceRegistrationService = evidenceRegistrationService;
+        this.finalAnswerProtocolService = finalAnswerProtocolService;
         this.finalReasonGateService = finalReasonGateService;
         this.toolResultFormatter = toolResultFormatter;
         this.toolBatchDependencyPlanner = toolBatchDependencyPlanner;
@@ -256,8 +269,20 @@ public class AgentLoopService {
             state.retryTaskOutcome();
             return false;
         }
-        sink.write(createFinalResponse(context, modelMessage));
-        return true;
+        try {
+            sink.write(createFinalResponse(context, modelMessage));
+            return true;
+        } catch (AgentException exception) {
+            if (context.getMode() != ConversationMode.PROBLEM
+                || state.finalAnswerRetryCount() >= MAX_FINAL_ANSWER_RETRIES) {
+                throw exception;
+            }
+            state.upgradeThinking(ThinkingUpgradeReason.FINAL_ANSWER_INVALID);
+            context.addSystemMessage(LlmMessage.system(FINAL_ANSWER_PROTOCOL_PROMPT
+                + "本次回答未通过校验：" + exception.getMessage()));
+            state.retryFinalAnswer();
+            return false;
+        }
     }
 
     /** 校验当前模型轮次是否仍允许执行返回的工具调用。 */
@@ -439,6 +464,10 @@ public class AgentLoopService {
      */
     private void emitModelText(AgentExecutionContext context, String text, TaskEventWriter sink) {
         if (text == null || text.isBlank()) {
+            return;
+        }
+        // 问题模式的模型文本必须先通过结构化回答协议，避免未校验内容先展示给用户。
+        if (context.getMode() == ConversationMode.PROBLEM) {
             return;
         }
         if (context.markFirstContentOutput()) {
@@ -775,20 +804,24 @@ public class AgentLoopService {
             && !finalReasonGateService.hasAcceptedFinalReason(context.getTaskId())) {
             throw AgentException.conflict("模型尚未提交通过证据门禁的最终原因");
         }
-        return createCompletedEvent(context, modelMessage, outcome);
+        if (context.getMode() == ConversationMode.PROBLEM) {
+            FinalAnswerProtocolService.ValidatedAnswer answer = finalAnswerProtocolService.validate(
+                context.getTaskId(), context.getProblemId(), outcome, modelMessage.content());
+            return createCompletedEvent(context, answer.content(), outcome, answer.claims());
+        }
+        return createCompletedEvent(context, modelMessage.content(), outcome, List.of());
     }
 
     /** 生成完成事件，同时返回脱敏后的工具执行摘要。 */
-    private AgentTaskEvent createCompletedEvent(AgentExecutionContext context, LlmMessage modelMessage,
-        TaskOutcome outcome) {
-        String answer = modelMessage.content();
+    private AgentTaskEvent createCompletedEvent(AgentExecutionContext context, String answer,
+        TaskOutcome outcome, List<AnswerClaim> answerClaims) {
         if (answer == null || answer.isBlank()) {
             throw AgentException.dependencyUnavailable("模型结束任务但没有返回最终文本");
         }
         List<ToolExecutionResponse> executions = context.getToolExecutions().stream()
             .map(this::toToolResponse).toList();
         return AgentTaskEvent.taskCompleted(context.getTaskId(), answer, context.getModelRequestCount(), executions,
-            context.getRequestElapsedMillis(), outcome, context.getWaitingData());
+            context.getRequestElapsedMillis(), outcome, context.getWaitingData(), answerClaims);
     }
 
     /** 工具调用 ID 必须唯一，保证并发完成后可以准确回填模型消息。 */
@@ -922,6 +955,7 @@ public class AgentLoopService {
         private boolean terminalToolsOnly;
         private int modelRequestNumber = 1;
         private int taskOutcomeRetryCount;
+        private int finalAnswerRetryCount;
         private ThinkingMode thinkingMode = ThinkingMode.FAST;
 
         private AgentLoopState(ToolList toolList, String taskId) {
@@ -949,6 +983,10 @@ public class AgentLoopService {
             return taskOutcomeRetryCount;
         }
 
+        private int finalAnswerRetryCount() {
+            return finalAnswerRetryCount;
+        }
+
         private ThinkingMode thinkingMode() {
             return thinkingMode;
         }
@@ -963,6 +1001,11 @@ public class AgentLoopService {
 
         private void retryTaskOutcome() {
             taskOutcomeRetryCount++;
+            nextModelRequest();
+        }
+
+        private void retryFinalAnswer() {
+            finalAnswerRetryCount++;
             nextModelRequest();
         }
 

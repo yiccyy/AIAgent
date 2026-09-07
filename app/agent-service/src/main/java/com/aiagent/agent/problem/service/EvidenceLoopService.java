@@ -107,11 +107,11 @@ public class EvidenceLoopService {
             List<Long> evidenceIds = requiredLongs(arguments, "evidenceIds");
             PossibleReasonEntity reason = conversationMapper.findPossibleReasonInProblem(taskId, problemId, reasonId);
             if (reason == null) {
-                return rejected("假设不存在或不属于当前任务");
+                return rejected("假设不存在或不属于当前问题");
             }
             for (Long evidenceId : evidenceIds) {
                 if (conversationMapper.findEvidenceInProblem(taskId, problemId, evidenceId) == null) {
-                    return rejected("证据不存在或不属于当前任务: " + evidenceId);
+                    return rejected("证据不存在或不属于当前问题: " + evidenceId);
                 }
                 ReasonEvidenceRelationEntity relation = new ReasonEvidenceRelationEntity();
                 relation.setTaskId(taskId);
@@ -170,7 +170,7 @@ public class EvidenceLoopService {
             reasonIds.addAll(relatedReasonIds);
             if (!allReasonsExist(taskId, problemId, reasonIds)
                 || !allEvidenceExist(taskId, problemId, evidenceIds)) {
-                return rejected("最终结论引用了不存在或不属于当前任务的假设或证据");
+                return rejected("最终结论引用了不存在或不属于当前问题的假设或证据");
             }
             for (Long reasonId : reasonIds) {
                 PossibleReasonEntity reason = conversationMapper.findPossibleReasonInProblem(taskId,

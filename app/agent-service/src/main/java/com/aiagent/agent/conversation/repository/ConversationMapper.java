@@ -9,6 +9,7 @@ import com.aiagent.agent.problem.entity.ProblemEntity;
 import com.aiagent.agent.problem.entity.ReasonEvidenceRelationEntity;
 import com.aiagent.agent.task.entity.AgentEventEntity;
 import com.aiagent.agent.task.entity.AgentTaskEntity;
+import com.aiagent.agent.task.entity.AnswerClaimEntity;
 import com.aiagent.agent.task.entity.ToolExecutionEntity;
 
 import java.time.LocalDateTime;
@@ -219,10 +220,10 @@ public interface ConversationMapper {
     /** 1、写入会话消息；2、回填数据库自增消息 ID。 */
     @Insert("""
         INSERT INTO conversation_message (
-            conversation_id, sequence_no, task_id, previous_message_id, role, status,
+            conversation_id, sequence_no, task_id, problem_id, previous_message_id, role, status,
             content, included_in_context, created_at, completed_at
         ) VALUES (
-            #{conversationId}, #{sequenceNo}, #{taskId}, #{previousMessageId}, #{role}, #{status},
+            #{conversationId}, #{sequenceNo}, #{taskId}, #{problemId}, #{previousMessageId}, #{role}, #{status},
             #{content}, #{includedInContext}, #{createdAt}, #{completedAt}
         )
         """)
@@ -534,17 +535,17 @@ public interface ConversationMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insertPossibleReason(PossibleReasonEntity reason);
 
-    /** 1、按任务读取可能原因；2、确保模型不能跨任务引用假设。 */
+    /** 1、按任务读取可能原因；2、用于当前任务的本地审计视图。 */
     @Select("""
         SELECT * FROM possible_reason
         WHERE id = #{id} AND task_id = #{taskId}
         """)
     PossibleReasonEntity findPossibleReason(@Param("taskId") String taskId, @Param("id") Long id);
 
-    /** 1、按任务和问题读取可能原因；2、数据库层阻断跨问题引用。 */
+    /** 1、按问题读取可能原因；2、允许同一问题跨多个任务延续排查。 */
     @Select("""
         SELECT * FROM possible_reason
-        WHERE id = #{id} AND task_id = #{taskId} AND problem_id = #{problemId}
+        WHERE id = #{id} AND problem_id = #{problemId}
         """)
     PossibleReasonEntity findPossibleReasonInProblem(@Param("taskId") String taskId,
         @Param("problemId") String problemId, @Param("id") Long id);
@@ -562,7 +563,7 @@ public interface ConversationMapper {
         UPDATE possible_reason
         SET status = #{status}, final_role = #{finalRole}, final_rank = #{finalRank},
             version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
-        WHERE id = #{id} AND task_id = #{taskId} AND version = #{version}
+        WHERE id = #{id} AND problem_id = #{problemId} AND version = #{version}
         """)
     int updatePossibleReasonStatus(PossibleReasonEntity reason);
 
@@ -579,17 +580,17 @@ public interface ConversationMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insertEvidence(EvidenceEntity evidence);
 
-    /** 1、按任务和主键读取证据；2、阻断跨任务证据关联。 */
+    /** 1、按任务和主键读取证据；2、用于当前任务的本地审计视图。 */
     @Select("""
         SELECT * FROM evidence
         WHERE id = #{id} AND task_id = #{taskId}
         """)
     EvidenceEntity findEvidence(@Param("taskId") String taskId, @Param("id") Long id);
 
-    /** 1、按任务和问题读取证据；2、数据库层阻断跨问题引用。 */
+    /** 1、按问题读取证据；2、允许同一问题跨多个任务复用观测结果。 */
     @Select("""
         SELECT * FROM evidence
-        WHERE id = #{id} AND task_id = #{taskId} AND problem_id = #{problemId}
+        WHERE id = #{id} AND problem_id = #{problemId}
         """)
     EvidenceEntity findEvidenceInProblem(@Param("taskId") String taskId,
         @Param("problemId") String problemId, @Param("id") Long id);
@@ -612,6 +613,47 @@ public interface ConversationMapper {
         """)
     List<EvidenceEntity> listEvidence(@Param("taskId") String taskId);
 
+    /** 1、写入已经通过回答协议校验的断言；2、由数据库生成断言主键。 */
+    @Insert("""
+        INSERT INTO task_answer_claim (
+            task_id, problem_id, claim_no, claim_type, claim_text, created_at
+        ) VALUES (
+            #{taskId}, #{problemId}, #{claimNo}, #{claimType}, #{claimText}, #{createdAt}
+        )
+        """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insertAnswerClaim(AnswerClaimEntity claim);
+
+    /** 1、保存断言和证据的绑定；2、数据库外键阻断跨问题引用。 */
+    @Insert("""
+        INSERT INTO task_answer_claim_evidence (
+            task_id, problem_id, claim_id, evidence_id, created_at
+        ) VALUES (
+            #{taskId}, #{problemId}, #{claimId}, #{evidenceId}, #{createdAt}
+        )
+        """)
+    int insertAnswerClaimEvidence(@Param("taskId") String taskId, @Param("problemId") String problemId,
+        @Param("claimId") Long claimId, @Param("evidenceId") Long evidenceId,
+        @Param("createdAt") LocalDateTime createdAt);
+
+    /** 1、按任务读取回答断言；2、按原始顺序恢复最终回答的证据结构。 */
+    @Select("""
+        SELECT * FROM task_answer_claim
+        WHERE task_id = #{taskId} AND problem_id = #{problemId}
+        ORDER BY claim_no ASC
+        """)
+    List<AnswerClaimEntity> listAnswerClaims(@Param("taskId") String taskId,
+        @Param("problemId") String problemId);
+
+    /** 读取单条回答断言的证据 ID，供断线恢复事件重建。 */
+    @Select("""
+        SELECT evidence_id FROM task_answer_claim_evidence
+        WHERE claim_id = #{claimId} AND problem_id = #{problemId}
+        ORDER BY evidence_id ASC
+        """)
+    List<Long> listAnswerClaimEvidenceIds(@Param("claimId") Long claimId,
+        @Param("problemId") String problemId);
+
     /** 1、写入当前假设与证据关系；2、重复判断时覆盖当前关系并递增版本。 */
     @Insert("""
         INSERT INTO reason_evidence_relation (
@@ -627,7 +669,7 @@ public interface ConversationMapper {
         """)
     int upsertReasonEvidenceRelation(ReasonEvidenceRelationEntity relation);
 
-    /** 1、读取假设关联的全部证据关系；2、判断是否存在支持与冲突证据。 */
+    /** 1、按问题读取假设关联的全部证据关系；2、允许跨任务延续判断。 */
     @Select("""
         SELECT * FROM reason_evidence_relation
         WHERE task_id = #{taskId} AND reason_id = #{reasonId}
@@ -639,7 +681,7 @@ public interface ConversationMapper {
     /** 1、按任务和 Problem 读取关系；2、避免旧任务关系被错误用于当前问题。 */
     @Select("""
         SELECT * FROM reason_evidence_relation
-        WHERE task_id = #{taskId} AND problem_id = #{problemId} AND reason_id = #{reasonId}
+        WHERE problem_id = #{problemId} AND reason_id = #{reasonId}
         ORDER BY id ASC
         """)
     List<ReasonEvidenceRelationEntity> listReasonEvidenceRelationsInProblem(
@@ -732,7 +774,7 @@ public interface ConversationMapper {
     @Select("""
         SELECT CASE WHEN EXISTS (
             SELECT 1 FROM agent_task task
-            JOIN possible_reason reason ON reason.task_id = task.id
+            JOIN possible_reason reason ON reason.problem_id = task.problem_id
             WHERE task.id = #{taskId} AND task.status = 'RUNNING'
               AND task.confidence IS NOT NULL
               AND reason.status = 'FINAL_CANDIDATE' AND reason.final_role = 'MAIN'

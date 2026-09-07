@@ -10,9 +10,12 @@ import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
 import com.aiagent.agent.conversation.entity.ConversationSummaryEntity;
 import com.aiagent.agent.conversation.enums.ConversationStatus;
 import com.aiagent.agent.conversation.repository.ConversationMapper;
+import com.aiagent.agent.problem.service.EvidencePresentationService;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
@@ -26,6 +29,9 @@ public class ConversationQueryService {
 
     private final ConversationMapper conversationMapper;
     private final DatabaseOperationExecutor databaseOperationExecutor;
+    private final EvidencePresentationService evidencePresentationService;
+    private static final Pattern LEGACY_EVIDENCE_PATTERN = Pattern.compile(
+        "\\[证据:\\s*((?:#\\d+\\s*,?\\s*)+)\\]");
 
     /** 1、校验分页；2、按用户和状态查询；3、转换安全响应。 */
     public Mono<List<ConversationResponse>> listConversationsReactive(UserRequestContext userContext,
@@ -66,8 +72,9 @@ public class ConversationQueryService {
         int safeLimit = Math.min(Math.max(limit, 1), 200);
         return databaseOperationExecutor.executeReactive(() -> {
             getOwnedConversationFromDatabase(userContext, conversationId);
-            return conversationMapper.listMessages(conversationId, afterId, safeLimit);
-        }).map(items -> items.stream().map(MessageResponse::from).toList());
+            return conversationMapper.listMessages(conversationId, afterId, safeLimit)
+                .stream().map(this::toMessageResponse).toList();
+        });
     }
 
     /** 读取会话消息，先校验归属再执行查询。 */
@@ -77,8 +84,57 @@ public class ConversationQueryService {
         return databaseOperationExecutor.execute(() -> {
             getOwnedConversationFromDatabase(userContext, conversationId);
             return conversationMapper.listMessages(conversationId, afterId, safeLimit)
-                .stream().map(MessageResponse::from).toList();
+                .stream().map(this::toMessageResponse).toList();
         });
+    }
+
+    /** 兼容历史回答中的内部证据编号，让旧消息也能直接显示来源和关键字段。 */
+    private MessageResponse toMessageResponse(ConversationMessageEntity entity) {
+        return MessageResponse.from(entity, readableContent(entity));
+    }
+
+    /** 在数据库专用线程中转换历史回答，避免终态恢复时把原始编号回填给客户端。 */
+    private String readableContent(ConversationMessageEntity entity) {
+        if (!"ASSISTANT".equals(entity.getRole()) || entity.getProblemId() == null
+            || entity.getContent() == null || !entity.getContent().contains("[证据:")) {
+            return entity.getContent();
+        }
+        Matcher matcher = LEGACY_EVIDENCE_PATTERN.matcher(entity.getContent());
+        StringBuffer content = new StringBuffer();
+        while (matcher.find()) {
+            String readableEvidence = parseEvidenceIds(matcher.group(1), entity);
+            String replacement = readableEvidence.isBlank()
+                ? "\n  > 依据详情暂不可用"
+                : "\n  > 依据：" + readableEvidence;
+            matcher.appendReplacement(content, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(content);
+        return content.toString();
+    }
+
+    /** 仅按当前 Problem 查询旧证据，避免历史编号被跨问题误解析。 */
+    private String parseEvidenceIds(String evidenceText, ConversationMessageEntity message) {
+        return java.util.Arrays.stream(evidenceText.split(","))
+            .map(String::trim)
+            .filter(item -> item.startsWith("#"))
+            .map(item -> item.substring(1))
+            .map(this::parseLong)
+            .filter(java.util.Objects::nonNull)
+            .map(id -> conversationMapper.findEvidenceInProblem(message.getTaskId(), message.getProblemId(), id))
+            .filter(java.util.Objects::nonNull)
+            .map(evidencePresentationService::toAnswerEvidence)
+            .map(evidencePresentationService::renderEvidence)
+            .reduce((left, right) -> left + "；" + right)
+            .orElse("");
+    }
+
+    /** 过滤历史脏数据中的非法编号，非法编号不参与任何证据查询。 */
+    private Long parseLong(String value) {
+        try {
+            return Long.valueOf(value);
+        } catch (NumberFormatException exception) {
+            return null;
+        }
     }
 
     /** 1、读取可以进入上下文的消息；2、返回不可变列表。 */
@@ -102,7 +158,10 @@ public class ConversationQueryService {
     /** 1、限定会话读取单条消息；2、不存在时返回空结果。 */
     public Mono<Optional<ConversationMessageEntity>> findMessageReactive(String conversationId, Long messageId) {
         return databaseOperationExecutor.executeReactive(() -> Optional.ofNullable(
-            conversationMapper.findMessage(conversationId, messageId)));
+            conversationMapper.findMessage(conversationId, messageId)).map(entity -> {
+                entity.setContent(readableContent(entity));
+                return entity;
+            }));
     }
 
     /** 1、读取最新摘要；2、允许尚无摘要时返回空。 */

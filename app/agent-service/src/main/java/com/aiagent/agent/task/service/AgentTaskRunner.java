@@ -283,14 +283,16 @@ public class AgentTaskRunner {
         String stopReason = cancelled ? "USER_CANCELLED"
             : interrupted ? "INSTANCE_INTERRUPTED" : null;
         return new TaskResult(status, answer, modelRequestCount, event.getErrorCode(),
-            event.getErrorMessage(), outcome, event.getWaitingData(), stopReason, tools);
+            event.getErrorMessage(), outcome, event.getWaitingData(), stopReason, tools,
+            event.getAnswerClaims());
     }
 
     /** 把数据库消息转换为 Redis 会话缓存模型。 */
     private ConversationCacheMessage toCacheMessage(ConversationMessageEntity message, String status,
         boolean includedInContext, String content) {
         return new ConversationCacheMessage(message.getId(), message.getSequenceNo(), message.getTaskId(),
-            message.getPreviousMessageId(), message.getRole(), status, content, includedInContext);
+            message.getProblemId(), message.getPreviousMessageId(), message.getRole(), status, content,
+            includedInContext);
     }
 
     /** 保存工具调用审计摘要，避免工具回填消息重复进入普通会话历史。 */
@@ -298,7 +300,8 @@ public class AgentTaskRunner {
         ToolExecutionResult tool) {
         String status = tool.isSuccess() ? MessageStatus.COMPLETED.name() : MessageStatus.FAILED.name();
         return new ConversationCacheMessage(null, taskStartResult.assistantMessage().getSequenceNo(),
-            taskStartResult.task().getId(), taskStartResult.userMessage().getId(), "TOOL", status,
+            taskStartResult.task().getId(), taskStartResult.task().getProblemId(),
+            taskStartResult.userMessage().getId(), "TOOL", status,
             toolResultFormatter.formatForModel(tool), false);
     }
 

@@ -13,6 +13,8 @@ public class ConversationMessageEntity {
     private String conversationId;
     private long sequenceNo;
     private String taskId;
+    /** 消息所属的问题；按问题隔离排障上下文，避免新问题继承旧问题事实。 */
+    private String problemId;
     private Long previousMessageId;
     private String role;
     private String status;

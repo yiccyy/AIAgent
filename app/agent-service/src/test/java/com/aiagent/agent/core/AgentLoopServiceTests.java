@@ -14,9 +14,11 @@ import com.aiagent.agent.llm.model.LlmRequest;
 import com.aiagent.agent.llm.model.ThinkingMode;
 import com.aiagent.agent.model.AgentExecutionContext;
 import com.aiagent.agent.problem.service.EvidenceRegistrationService;
+import com.aiagent.agent.problem.service.FinalAnswerProtocolService;
 import com.aiagent.agent.problem.service.FinalReasonGateService;
 import com.aiagent.agent.task.event.AgentTaskEvent;
 import com.aiagent.agent.task.event.AgentTaskEventType;
+import com.aiagent.agent.task.model.AnswerClaim;
 import com.aiagent.agent.task.service.ToolExecutionLifecycleService;
 import com.aiagent.agent.tool.api.ToolInvocationTarget;
 import com.aiagent.agent.tool.api.ToolRuntime;
@@ -66,6 +68,8 @@ class AgentLoopServiceTests {
     @Mock
     private EvidenceRegistrationService evidenceRegistrationService;
     @Mock
+    private FinalAnswerProtocolService finalAnswerProtocolService;
+    @Mock
     private FinalReasonGateService finalReasonGateService;
 
     private ToolCallProperties toolCallProperties;
@@ -89,6 +93,9 @@ class AgentLoopServiceTests {
             anyString(), anyString(), anyLong(), any()))
             .thenReturn(List.of());
         lenient().when(finalReasonGateService.hasAcceptedFinalReason(anyString())).thenReturn(true);
+        lenient().when(finalAnswerProtocolService.validate(anyString(), anyString(), any(), anyString()))
+            .thenReturn(new FinalAnswerProtocolService.ValidatedAnswer("已记录。",
+                List.of(new AnswerClaim(1, "LIMITATION", "已记录。", List.of()))));
         agentLoop = createAgentLoop(executionProperties);
     }
 
@@ -231,7 +238,8 @@ class AgentLoopServiceTests {
     private AgentLoopService createAgentLoop(ToolExecutionProperties executionProperties) {
         return new AgentLoopService(llm, toolRuntime, toolCallProperties, executionProperties,
             toolExecutionScheduler, agentExecutionScheduler, lifecycleService, evidenceRegistrationService,
-            finalReasonGateService, new ToolResultFormatter(new ObjectMapper()), new ToolBatchDependencyPlanner());
+            finalAnswerProtocolService, finalReasonGateService, new ToolResultFormatter(new ObjectMapper()),
+            new ToolBatchDependencyPlanner());
     }
 
     private ToolInvocationTarget noOpTarget() {

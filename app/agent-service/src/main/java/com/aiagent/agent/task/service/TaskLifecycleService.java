@@ -17,6 +17,7 @@ import com.aiagent.agent.task.event.TaskStreamEvent;
 import com.aiagent.agent.task.event.TaskEventLivePublisher.TaskEventSubscription;
 import com.aiagent.agent.task.model.TaskStartResult;
 import com.aiagent.agent.task.model.TaskResult;
+import com.aiagent.agent.task.model.AnswerClaim;
 
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
@@ -53,6 +54,7 @@ public class TaskLifecycleService {
     private final TaskCancellationService taskCancellationService;
     private final TaskEventService taskEventService;
     private final AgentTaskRunner agentTaskRunner;
+    private final AnswerClaimQueryService answerClaimQueryService;
     private final AgentExecutionScheduler agentExecutionScheduler;
     private final TaskExecutionRegistry taskExecutionRegistry;
 
@@ -239,12 +241,16 @@ public class TaskLifecycleService {
 
     /** 在任务事件缓存已清理时，根据数据库中的最终助手消息重建结束事件。 */
     private Mono<TaskStreamEvent> createFinishedTaskEventReactive(AgentTaskEntity task) {
-        return conversationQueryService.findMessageReactive(task.getConversationId(), task.getAssistantMessageId())
-            .map(optional -> {
+        Mono<List<AnswerClaim>> claims = TaskStatus.COMPLETED.name().equals(task.getStatus())
+            && task.getProblemId() != null
+            ? answerClaimQueryService.listReactive(task.getId(), task.getProblemId()) : Mono.just(List.of());
+        return Mono.zip(conversationQueryService.findMessageReactive(task.getConversationId(),
+                task.getAssistantMessageId()), claims).map(tuple -> {
+            Optional<ConversationMessageEntity> optional = tuple.getT1();
             String answer = optional.map(ConversationMessageEntity::getContent).orElse("");
             AgentTaskEvent event = TaskStatus.COMPLETED.name().equals(task.getStatus())
                 ? AgentTaskEvent.taskCompleted(task.getId(), answer, task.getModelRequestCount(), List.of(),
-                    taskElapsedMillis(task), resolveTaskOutcome(task), null)
+                    taskElapsedMillis(task), resolveTaskOutcome(task), null, tuple.getT2())
                 : AgentTaskEvent.taskFailed(task.getId(), Optional.ofNullable(task.getErrorCode())
                     .orElse("TASK_FAILED"), Optional.ofNullable(task.getErrorMessage()).orElse("任务未完成"),
                     taskElapsedMillis(task));

@@ -30,6 +30,7 @@ CREATE TABLE conversation_message (
     conversation_id CHAR(36) NOT NULL COMMENT '所属会话标识',
     sequence_no BIGINT NOT NULL COMMENT '会话内消息序号',
     task_id CHAR(36) NULL COMMENT '关联任务标识',
+    problem_id CHAR(36) NULL COMMENT '所属问题标识，按问题隔离排障上下文',
     previous_message_id BIGINT NULL COMMENT '上一条消息标识',
     role VARCHAR(20) NOT NULL COMMENT '消息角色',
     status VARCHAR(20) NOT NULL COMMENT '消息状态',
@@ -41,6 +42,7 @@ CREATE TABLE conversation_message (
     UNIQUE KEY uk_message_conversation_sequence (conversation_id, sequence_no),
     KEY idx_message_conversation_id (conversation_id, id),
     KEY idx_message_task_id (task_id),
+    KEY idx_message_problem_sequence (problem_id, sequence_no),
     CONSTRAINT fk_message_conversation
         FOREIGN KEY (conversation_id) REFERENCES conversation (id) ON DELETE CASCADE
 ) ENGINE = InnoDB
@@ -94,6 +96,25 @@ CREATE TABLE agent_task (
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci
   COMMENT = '智能体任务表';
+
+CREATE TABLE task_answer_claim (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '回答断言唯一标识',
+    task_id CHAR(36) NOT NULL COMMENT '所属任务标识',
+    problem_id CHAR(36) NOT NULL COMMENT '所属问题标识',
+    claim_no INT NOT NULL COMMENT '回答中的断言顺序',
+    claim_type VARCHAR(20) NOT NULL COMMENT '断言类型：FACT、CONCLUSION、LIMITATION、NEXT_STEP',
+    claim_text TEXT NOT NULL COMMENT '经过 Harness 校验的断言内容',
+    created_at DATETIME(6) NOT NULL COMMENT '创建时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_answer_claim_task_no (task_id, claim_no),
+    UNIQUE KEY uk_answer_claim_task_problem (id, problem_id),
+    KEY idx_answer_claim_problem_task (problem_id, task_id, claim_no),
+    CONSTRAINT fk_answer_claim_task_problem
+        FOREIGN KEY (task_id, problem_id) REFERENCES agent_task (id, problem_id) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_0900_ai_ci
+  COMMENT = '任务最终回答断言表';
 
 CREATE TABLE tool_execution (
     id BIGINT NOT NULL AUTO_INCREMENT COMMENT '工具执行记录唯一标识',
@@ -198,6 +219,27 @@ CREATE TABLE evidence (
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci
   COMMENT = 'Agent 证据表';
+
+CREATE TABLE task_answer_claim_evidence (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '回答断言证据关系唯一标识',
+    task_id CHAR(36) NOT NULL COMMENT '所属任务标识',
+    problem_id CHAR(36) NOT NULL COMMENT '所属问题标识',
+    claim_id BIGINT NOT NULL COMMENT '回答断言标识',
+    evidence_id BIGINT NOT NULL COMMENT '证据标识',
+    created_at DATETIME(6) NOT NULL COMMENT '创建时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_answer_claim_evidence (claim_id, evidence_id),
+    KEY idx_answer_claim_evidence_problem (problem_id, evidence_id),
+    CONSTRAINT fk_answer_claim_evidence_task_problem
+        FOREIGN KEY (task_id, problem_id) REFERENCES agent_task (id, problem_id) ON DELETE CASCADE,
+    CONSTRAINT fk_answer_claim_evidence_claim
+        FOREIGN KEY (claim_id, problem_id) REFERENCES task_answer_claim (id, problem_id) ON DELETE CASCADE,
+    CONSTRAINT fk_answer_claim_evidence_evidence
+        FOREIGN KEY (evidence_id, problem_id) REFERENCES evidence (id, problem_id) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_0900_ai_ci
+  COMMENT = '回答断言与证据关系表';
 
 CREATE TABLE reason_evidence_relation (
     id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键 ID',
