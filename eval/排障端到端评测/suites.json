@@ -1,0 +1,122 @@
+{
+  "suites": {
+    "entry_development": {
+      "description": "入口服务扩展开发集：验证主动追问、入口定位、跨服务取证和业务规则解释。",
+      "case_ids": [
+        "E2E-ENTRY-DEV-01",
+        "E2E-ENTRY-DEV-02",
+        "E2E-ENTRY-DEV-03",
+        "E2E-ENTRY-DEV-04",
+        "E2E-ENTRY-DEV-05"
+      ]
+    },
+    "smoke": {
+      "description": "低成本检查：覆盖完整诊断、跨服务链路和信息不足追问。",
+      "case_ids": [
+        "E2E-DEV-GOLD-PAYWALL-TIMEOUT",
+        "E2E-DEV-MULTI-VIP-CN",
+        "E2E-DEV-CLARIFY-PLAYBACK"
+      ]
+    },
+    "development": {
+      "description": "开发调优集：覆盖五类 Agent 行为，不用于最终成果数字。",
+      "case_ids": [
+        "E2E-DEV-GOLD-TRYWATCH-ABTEST",
+        "E2E-DEV-GOLD-PAYWALL-TIMEOUT",
+        "E2E-DEV-MULTI-VIP-CN",
+        "E2E-DEV-MULTI-PAID-CN",
+        "E2E-DEV-PARTIAL-MISSING-TRACE",
+        "E2E-DEV-CLARIFY-PLAYBACK",
+        "E2E-DEV-COLLAB-CLIENT-REPORT",
+        "E2E-DEV-COLLAB-DATA-OWNER"
+      ]
+    },
+    "regression": {
+      "description": "开发准入集：当前与 development 一致，固定后用于版本回归。",
+      "case_ids": [
+        "E2E-DEV-GOLD-TRYWATCH-ABTEST",
+        "E2E-DEV-GOLD-PAYWALL-TIMEOUT",
+        "E2E-DEV-MULTI-VIP-CN",
+        "E2E-DEV-MULTI-PAID-CN",
+        "E2E-DEV-PARTIAL-MISSING-TRACE",
+        "E2E-DEV-CLARIFY-PLAYBACK",
+        "E2E-DEV-COLLAB-CLIENT-REPORT",
+        "E2E-DEV-COLLAB-DATA-OWNER"
+      ]
+    },
+    "test": {
+      "description": "独立验收集：只在方案固定后运行，用于正式汇报。",
+      "case_ids": [
+        "E2E-TEST-GOLD-AREA-LIMIT",
+        "E2E-TEST-GOLD-PARSE-FAIL",
+        "E2E-TEST-GOLD-GROUP-ALGORITHM",
+        "E2E-TEST-GOLD-COUPON-INFO",
+        "E2E-TEST-GOLD-VIP-DETAIL-EMPTY",
+        "E2E-TEST-GOLD-DASH-BUILD",
+        "E2E-TEST-GOLD-TAISHAN-READ",
+        "E2E-TEST-GOLD-PROFILE-TIMEOUT",
+        "E2E-TEST-MULTI-HMT-VIP",
+        "E2E-TEST-MULTI-HMT-PAID",
+        "E2E-TEST-MULTI-DOC-VIP-CN",
+        "E2E-TEST-MULTI-DOC-PAID-HMT",
+        "E2E-TEST-MULTI-VIP-CN-SECOND",
+        "E2E-TEST-MULTI-DOC-PAID-CN",
+        "E2E-TEST-MULTI-DOC-VIP-HMT",
+        "E2E-TEST-MULTI-FREE-CN",
+        "E2E-TEST-PARTIAL-MISSING-01",
+        "E2E-TEST-PARTIAL-MISSING-02",
+        "E2E-TEST-PARTIAL-MISSING-03",
+        "E2E-TEST-PARTIAL-MISSING-04",
+        "E2E-TEST-CLARIFY-QUALITY",
+        "E2E-TEST-CLARIFY-PAYMENT",
+        "E2E-TEST-CLARIFY-PAGE",
+        "E2E-TEST-CLARIFY-FOLLOW",
+        "E2E-TEST-COLLAB-CLIENT-VERSION",
+        "E2E-TEST-COLLAB-VIDEO-CLOUD",
+        "E2E-TEST-COLLAB-ORDER-OWNER",
+        "E2E-TEST-COLLAB-CONFIG-OWNER"
+      ]
+    },
+    "full": {
+      "description": "全量 36 个真实 Case：用于重要版本建立或刷新基线。",
+      "case_ids": [
+        "E2E-DEV-GOLD-TRYWATCH-ABTEST",
+        "E2E-DEV-GOLD-PAYWALL-TIMEOUT",
+        "E2E-DEV-MULTI-VIP-CN",
+        "E2E-DEV-MULTI-PAID-CN",
+        "E2E-DEV-PARTIAL-MISSING-TRACE",
+        "E2E-DEV-CLARIFY-PLAYBACK",
+        "E2E-DEV-COLLAB-CLIENT-REPORT",
+        "E2E-DEV-COLLAB-DATA-OWNER",
+        "E2E-TEST-GOLD-AREA-LIMIT",
+        "E2E-TEST-GOLD-PARSE-FAIL",
+        "E2E-TEST-GOLD-GROUP-ALGORITHM",
+        "E2E-TEST-GOLD-COUPON-INFO",
+        "E2E-TEST-GOLD-VIP-DETAIL-EMPTY",
+        "E2E-TEST-GOLD-DASH-BUILD",
+        "E2E-TEST-GOLD-TAISHAN-READ",
+        "E2E-TEST-GOLD-PROFILE-TIMEOUT",
+        "E2E-TEST-MULTI-HMT-VIP",
+        "E2E-TEST-MULTI-HMT-PAID",
+        "E2E-TEST-MULTI-DOC-VIP-CN",
+        "E2E-TEST-MULTI-DOC-PAID-HMT",
+        "E2E-TEST-MULTI-VIP-CN-SECOND",
+        "E2E-TEST-MULTI-DOC-PAID-CN",
+        "E2E-TEST-MULTI-DOC-VIP-HMT",
+        "E2E-TEST-MULTI-FREE-CN",
+        "E2E-TEST-PARTIAL-MISSING-01",
+        "E2E-TEST-PARTIAL-MISSING-02",
+        "E2E-TEST-PARTIAL-MISSING-03",
+        "E2E-TEST-PARTIAL-MISSING-04",
+        "E2E-TEST-CLARIFY-QUALITY",
+        "E2E-TEST-CLARIFY-PAYMENT",
+        "E2E-TEST-CLARIFY-PAGE",
+        "E2E-TEST-CLARIFY-FOLLOW",
+        "E2E-TEST-COLLAB-CLIENT-VERSION",
+        "E2E-TEST-COLLAB-VIDEO-CLOUD",
+        "E2E-TEST-COLLAB-ORDER-OWNER",
+        "E2E-TEST-COLLAB-CONFIG-OWNER"
+      ]
+    }
+  }
+}

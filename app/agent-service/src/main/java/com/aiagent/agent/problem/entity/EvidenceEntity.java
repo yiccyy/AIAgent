@@ -1,5 +1,6 @@
 package com.aiagent.agent.problem.entity;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import lombok.Data;
 
@@ -21,5 +22,5 @@ public class EvidenceEntity {
     private LocalDateTime dataStartTime;
     private LocalDateTime dataEndTime;
     private String contentHash;
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 }

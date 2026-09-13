@@ -5,6 +5,7 @@ import com.aiagent.agent.config.database.DatabaseOperationExecutor;
 import com.aiagent.agent.conversation.entity.ConversationEntity;
 import com.aiagent.agent.problem.entity.EvidenceEntity;
 import com.aiagent.agent.conversation.repository.ConversationMapper;
+import com.aiagent.agent.observability.TimeConsistencyMonitor;
 import com.aiagent.agent.task.api.TaskTimelineResponse;
 import com.aiagent.agent.task.api.TaskSummaryResponse;
 import com.aiagent.agent.task.entity.AgentEventEntity;
@@ -15,7 +16,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
-import java.time.LocalDateTime;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +41,9 @@ class AgentTaskQueryServiceTests {
     @Mock
     private DatabaseOperationExecutor databaseOperationExecutor;
 
+    @Mock
+    private TimeConsistencyMonitor timeConsistencyMonitor;
+
     private AgentTaskQueryService taskQueryService;
 
     @BeforeEach
@@ -48,7 +53,8 @@ class AgentTaskQueryServiceTests {
             return Mono.fromCallable(operation);
         });
         taskQueryService = new AgentTaskQueryService(
-            conversationMapper, databaseOperationExecutor, new ObjectMapper());
+            conversationMapper, databaseOperationExecutor, new ObjectMapper(), Clock.systemUTC(),
+            timeConsistencyMonitor);
     }
 
     @Test
@@ -56,25 +62,46 @@ class AgentTaskQueryServiceTests {
         // 1、准备一个已结束任务和阶段事件；2、按事件顺序去重阶段；
         // 3、验证服务端耗时。
         UserRequestContext userContext = new UserRequestContext("tenant-1", "user-1");
-        LocalDateTime startedAt = LocalDateTime.of(2026, 9, 1, 10, 0);
+        Instant startedAt = Instant.parse("2026-09-01T10:00:00Z");
         AgentTaskEntity task = task("task-1", "COMPLETED", startedAt, startedAt.plusSeconds(26));
         when(conversationMapper.findConversation("conversation-1", "tenant-1", "user-1"))
             .thenReturn(conversation("conversation-1"));
         when(conversationMapper.listTasks("conversation-1", "tenant-1", "user-1", 100))
             .thenReturn(List.of(task));
+        AgentEventEntity generationEvent = event("task-1", 4, "生成回答");
         when(conversationMapper.listTaskEvents(List.of("task-1"))).thenReturn(List.of(
             event("task-1", 1, "理解问题"),
             event("task-1", 2, "检索知识"),
-            event("task-1", 3, "检索知识"),
-            event("task-1", 4, "生成回答")));
+            event("task-1", 3, "检索知识"), generationEvent));
 
         StepVerifier.create(taskQueryService.listOwnedTaskSummariesReactive(userContext, "conversation-1", 100))
             .assertNext(items -> {
                 TaskSummaryResponse summary = items.get(0);
                 assertThat(summary.taskId()).isEqualTo("task-1");
                 assertThat(summary.elapsedMillis()).isEqualTo(26_000L);
+                assertThat(summary.thinkingElapsedMillis()).isEqualTo(26_000L);
                 assertThat(summary.stages()).containsExactly("理解问题", "检索知识", "生成回答");
             })
+            .verifyComplete();
+    }
+
+    @Test
+    void shouldStopThinkingElapsedTimeWhenGenerationStarts() {
+        // 1、准备生成阶段发生在任务第九秒的事件；2、读取历史摘要；
+        // 3、验证生成阶段不计入思考耗时。
+        UserRequestContext userContext = new UserRequestContext("tenant-1", "user-1");
+        Instant startedAt = Instant.parse("2026-09-01T10:00:00Z");
+        AgentTaskEntity task = task("task-1", "COMPLETED", startedAt, startedAt.plusSeconds(26));
+        AgentEventEntity generationEvent = event("task-1", 1, "正在生成回答");
+        generationEvent.setCreatedAt(startedAt.plusSeconds(9));
+        when(conversationMapper.findConversation("conversation-1", "tenant-1", "user-1"))
+            .thenReturn(conversation("conversation-1"));
+        when(conversationMapper.listTasks("conversation-1", "tenant-1", "user-1", 100))
+            .thenReturn(List.of(task));
+        when(conversationMapper.listTaskEvents(List.of("task-1"))).thenReturn(List.of(generationEvent));
+
+        StepVerifier.create(taskQueryService.listOwnedTaskSummariesReactive(userContext, "conversation-1", 100))
+            .assertNext(items -> assertThat(items.get(0).thinkingElapsedMillis()).isEqualTo(9_000L))
             .verifyComplete();
     }
 
@@ -94,7 +121,7 @@ class AgentTaskQueryServiceTests {
     void shouldBuildSafeTimelineWithToolStatusAndEvidenceCount() {
         // 1、准备阶段、工具和证据；2、读取任务时间线；3、验证不返回原始工具结果。
         UserRequestContext userContext = new UserRequestContext("tenant-1", "user-1");
-        LocalDateTime startedAt = LocalDateTime.of(2026, 9, 1, 10, 0);
+        Instant startedAt = Instant.parse("2026-09-01T10:00:00Z");
         AgentTaskEntity task = task("task-1", "COMPLETED", startedAt, startedAt.plusSeconds(26));
         ToolExecutionEntity tool = new ToolExecutionEntity();
         tool.setId(10L);
@@ -137,7 +164,7 @@ class AgentTaskQueryServiceTests {
     }
 
     /** 创建测试任务，使用终态时间验证服务端耗时计算不依赖客户端时间。 */
-    private AgentTaskEntity task(String id, String status, LocalDateTime startedAt, LocalDateTime completedAt) {
+    private AgentTaskEntity task(String id, String status, Instant startedAt, Instant completedAt) {
         AgentTaskEntity task = new AgentTaskEntity();
         task.setId(id);
         task.setStatus(status);

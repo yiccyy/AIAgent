@@ -12,11 +12,13 @@ import org.springframework.stereotype.Component;
 public class InternalToolCatalog implements ToolCatalog {
 
     private final AgentControlToolProvider toolProvider;
+    private final ToolResultSnapshotToolProvider snapshotToolProvider;
 
     /** 返回问题排查模式的全部内部工具定义。 */
     @Override
     public List<ToolDefinition> listAvailableTools() {
-        return toolProvider.getTools();
+        return java.util.stream.Stream.concat(toolProvider.getTools().stream(),
+            snapshotToolProvider.getTools().stream()).toList();
     }
 
     /** 返回工具额度耗尽后仍允许调用的结束工具定义。 */

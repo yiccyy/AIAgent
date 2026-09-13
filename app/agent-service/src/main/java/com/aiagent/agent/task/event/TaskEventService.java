@@ -10,7 +10,8 @@ import com.aiagent.agent.task.enums.AgentEventSource;
 import com.aiagent.agent.task.enums.AgentEventTargetType;
 import com.aiagent.agent.task.enums.AgentEventType;
 
-import java.time.LocalDateTime;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +52,7 @@ public class TaskEventService {
     private final DatabaseOperationExecutor databaseOperationExecutor;
     private final TransactionTemplate transactionTemplate;
     private final TaskEventLivePublisher livePublisher;
+    private final Clock clock;
     private final String publisherId = UUID.randomUUID().toString();
 
     /** 保存并发布任务事件，使当前连接实时收到进度且断线后可以按事件 ID 续传。 */
@@ -109,7 +111,7 @@ public class TaskEventService {
      * 执行步骤：1、原子取得发布权；2、增加发布版本；3、写入 Redis；4、标记发布成功。
      */
     private TaskStreamEvent tryGetPublishPermissionAndPublish(AgentEventEntity entity) {
-        LocalDateTime now = LocalDateTime.now();
+        Instant now = clock.instant();
         int permissionResult = databaseOperationExecutor.execute(() ->
             conversationMapper.tryGetEventPublishPermission(entity.getId(), publisherId,
                 now.plusSeconds(10), now));
@@ -147,6 +149,7 @@ public class TaskEventService {
             entity.setEventSource(AgentEventSource.HARNESS);
             entity.setEventData(writeEvent(event));
             entity.setPublishStatus("PENDING");
+            entity.setCreatedAt(clock.instant());
             conversationMapper.insertAgentEvent(entity);
             return entity;
         }));
@@ -154,8 +157,9 @@ public class TaskEventService {
 
     /** 发布已保存事件并更新发布状态，确保 Redis 暂时故障不会造成事件永久丢失。 */
     private TaskStreamEvent publishSavedEvent(AgentEventEntity entity) {
-        AgentTaskEvent event = readEvent(entity.getEventData());
         try {
+            // 解析也放进补偿边界，避免事件载荷异常时无法记录失败状态。
+            AgentTaskEvent event = readEvent(entity.getEventData());
             TaskStreamEvent saved = appendToRedis(entity.getTaskId(), event);
             markPublished(entity);
             livePublisher.publish(saved);
@@ -196,7 +200,7 @@ public class TaskEventService {
     private void markPublished(AgentEventEntity entity) {
         databaseOperationExecutor.execute(() -> {
             transactionTemplate.executeWithoutResult(status -> conversationMapper.markTaskEventPublished(
-                entity.getId(), publisherId, entity.getPublishVersion(), LocalDateTime.now()));
+                entity.getId(), publisherId, entity.getPublishVersion(), clock.instant()));
             return true;
         });
     }
@@ -206,7 +210,7 @@ public class TaskEventService {
         String error = exception.getMessage() == null ? "Redis 事件发布失败" : exception.getMessage();
         databaseOperationExecutor.execute(() -> {
             transactionTemplate.executeWithoutResult(status -> conversationMapper.markTaskEventPublishFailed(
-                entity.getId(), publisherId, entity.getPublishVersion(), LocalDateTime.now().plusSeconds(2),
+                entity.getId(), publisherId, entity.getPublishVersion(), clock.instant().plusSeconds(2),
                 error.substring(0, Math.min(error.length(), 1000))));
             return true;
         });
@@ -217,7 +221,7 @@ public class TaskEventService {
     public void publishPendingEvents() {
         try {
             List<AgentEventEntity> pendingEvents = databaseOperationExecutor.execute(
-                () -> conversationMapper.listPendingTaskEvents(LocalDateTime.now(), 50));
+                () -> conversationMapper.listPendingTaskEvents(clock.instant(), 50));
             for (AgentEventEntity event : pendingEvents) {
                 tryPublishPendingEvent(event);
             }
@@ -228,7 +232,7 @@ public class TaskEventService {
 
     /** 补偿一条事件；没有取得发布权时跳过，其他错误记录下一次补偿时间。 */
     private void tryPublishPendingEvent(AgentEventEntity entity) {
-        LocalDateTime now = LocalDateTime.now();
+        Instant now = clock.instant();
         try {
             int permission = databaseOperationExecutor.execute(() ->
                 conversationMapper.tryGetEventPublishPermission(entity.getId(), publisherId,

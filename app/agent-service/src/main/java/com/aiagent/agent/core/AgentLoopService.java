@@ -7,12 +7,15 @@ import com.aiagent.agent.llm.model.LlmMessage;
 import com.aiagent.agent.llm.model.LlmRequest;
 import com.aiagent.agent.llm.model.ThinkingMode;
 import com.aiagent.agent.model.AgentExecutionContext;
+import com.aiagent.agent.observability.HarnessLog;
+import com.aiagent.agent.common.exception.AgentErrorCode;
 import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.config.task.AgentExecutionScheduler;
 import com.aiagent.agent.config.tool.ToolExecutionScheduler;
+import com.aiagent.agent.common.user.UserRequestContext;
 import com.aiagent.agent.conversation.enums.ConversationMode;
+import com.aiagent.agent.conversation.service.ConversationEventAppendService;
 import com.aiagent.agent.problem.service.EvidenceRegistrationService;
-import com.aiagent.agent.problem.service.FinalAnswerProtocolService;
 import com.aiagent.agent.problem.service.FinalReasonGateService;
 import com.aiagent.agent.task.enums.TaskOutcome;
 import com.aiagent.agent.task.event.AgentTaskEvent;
@@ -20,7 +23,7 @@ import com.aiagent.agent.task.event.AgentTaskStage;
 import com.aiagent.agent.task.event.ToolExecutionResponse;
 import com.aiagent.agent.task.service.ToolDisplayResolver;
 import com.aiagent.agent.task.service.ToolExecutionLifecycleService;
-import com.aiagent.agent.task.model.AnswerClaim;
+import com.aiagent.agent.task.service.TaskFailureAnswerService;
 import com.aiagent.agent.tool.api.ToolRuntime;
 import com.aiagent.agent.tool.model.PreparedToolExecution;
 import com.aiagent.agent.tool.model.ToolCall;
@@ -30,6 +33,7 @@ import com.aiagent.agent.tool.model.ToolResult;
 import com.aiagent.agent.tool.model.ToolErrorType;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
 import com.aiagent.agent.tool.service.ToolBatchDependencyPlanner;
+import com.aiagent.agent.context.ModelContextManager;
 import com.aiagent.agent.tool.service.ToolResultFormatter;
 
 import java.util.ArrayList;
@@ -48,8 +52,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Agent 循环服务，负责把模型、工具和任务结果串成一条可阅读的 Harness 主流程。
@@ -65,27 +73,23 @@ public class AgentLoopService {
     private static final String TOOL_CALL_LIMIT_REACHED_PROMPT =
         "工具调用次数已经达到上限。不得继续调用任何工具，必须基于已有证据"
             + "选择任务结束方式；有通过门禁的最终原因时调用 recordFinalReason，"
-            + "否则调用 submitTaskOutcome。信息不足时必须提交 NO_CONCLUSION，禁止编造结果。";
+            + "否则调用 submitTaskOutcome。无法确认根因时提交 UNABLE_TO_CONFIRM，禁止编造结果。";
     private static final String KNOWLEDGE_TOOL_CALL_LIMIT_REACHED_PROMPT =
         "知识检索次数已经达到上限。不得继续调用任何工具，必须基于已经检索到的资料"
             + "整理回答；资料不足时明确说明信息限制，禁止编造事实。";
     private static final String TASK_OUTCOME_REQUIRED_PROMPT =
         "问题排查任务不能用未声明用途的纯文本结束。"
             + "请先单独调用 recordFinalReason 提交最终原因，"
-            + "或者调用 submitTaskOutcome 提交 CONTINUE、NEED_USER_CONFIRMATION、NO_CONCLUSION。";
+            + "或者调用 submitTaskOutcome 提交 CONTINUE、NEED_USER_CONFIRMATION、UNABLE_TO_CONFIRM。";
     /** 知识答疑采用默认拒绝策略，新增 MCP 工具不会自动获得知识问答权限。 */
     private static final Set<String> KNOWLEDGE_TOOL_ALLOWLIST = Set.of("rag.search_knowledge");
     /** 首轮只保留入口定位和安全结束工具，避免模型在拿到 appId 前提前规划后续查询。 */
     private static final Set<String> FIRST_ROUND_TOOL_ALLOWLIST = Set.of(
         ToolBatchDependencyPlanner.FIND_SERVICE_ENTRY_TOOL_NAME, ToolRuntime.SUBMIT_TASK_OUTCOME);
     private static final int MAX_TASK_OUTCOME_RETRIES = 2;
-    private static final int MAX_FINAL_ANSWER_RETRIES = 2;
-    private static final String FINAL_ANSWER_PROTOCOL_PROMPT =
-        "最终回答必须只返回 JSON 对象，不得输出 Markdown 或普通文本。格式为："
-            + "{\"claims\":[{\"type\":\"FACT|CONCLUSION|LIMITATION|NEXT_STEP\","
-            + "\"text\":\"断言\",\"evidenceIds\":[1]}]}。"
-            + "除 LIMITATION 外每条断言至少引用一条当前问题证据；"
-            + "证据不足只能使用 LIMITATION。";
+    private static final int MAX_EMPTY_ANSWER_RETRIES = 2;
+    private static final String EMPTY_ANSWER_RETRY_PROMPT =
+        "任务结果已经通过校验，请直接用自然语言生成最终回答，不要返回 JSON 协议，回答不能为空。";
 
     /** 深度思考只能由确定性运行结果触发，首轮入口定位永远使用 FAST。 */
     private enum ThinkingUpgradeReason {
@@ -93,7 +97,7 @@ public class AgentLoopService {
         TOOL_CALL_REJECTED,
         TOOL_RESULT_INVALID,
         EVIDENCE_GATE_REJECTED,
-        FINAL_ANSWER_INVALID
+        FINAL_ANSWER_EMPTY
     }
 
     private final Llm llm;
@@ -104,19 +108,27 @@ public class AgentLoopService {
     private final AgentExecutionScheduler agentExecutionScheduler;
     private final ToolExecutionLifecycleService toolExecutionLifecycleService;
     private final EvidenceRegistrationService evidenceRegistrationService;
-    private final FinalAnswerProtocolService finalAnswerProtocolService;
     private final FinalReasonGateService finalReasonGateService;
     private final ToolResultFormatter toolResultFormatter;
     private final ToolBatchDependencyPlanner toolBatchDependencyPlanner;
+    private final TaskFailureAnswerService taskFailureAnswerService;
+    private final ModelContextManager modelContextManager;
+    private final ObjectMapper objectMapper;
 
+    /** 事件处理器不可用时不阻断旧测试和兼容入口，生产入口由 Spring 注入。 */
+    @Autowired(required = false)
+    private ConversationEventAppendService conversationEventAppendService;
+
+    @Autowired
     public AgentLoopService(Llm llm, ToolRuntime toolRuntime,
         ToolCallProperties toolCallProperties, ToolExecutionProperties toolExecutionProperties,
         ToolExecutionScheduler toolExecutionScheduler, AgentExecutionScheduler agentExecutionScheduler,
         ToolExecutionLifecycleService toolExecutionLifecycleService,
         EvidenceRegistrationService evidenceRegistrationService,
-        FinalAnswerProtocolService finalAnswerProtocolService,
         FinalReasonGateService finalReasonGateService, ToolResultFormatter toolResultFormatter,
-        ToolBatchDependencyPlanner toolBatchDependencyPlanner) {
+        ToolBatchDependencyPlanner toolBatchDependencyPlanner,
+        TaskFailureAnswerService taskFailureAnswerService, ModelContextManager modelContextManager,
+        ObjectMapper objectMapper) {
         this.llm = llm;
         this.toolRuntime = toolRuntime;
         this.toolCallProperties = toolCallProperties;
@@ -125,10 +137,28 @@ public class AgentLoopService {
         this.agentExecutionScheduler = agentExecutionScheduler;
         this.toolExecutionLifecycleService = toolExecutionLifecycleService;
         this.evidenceRegistrationService = evidenceRegistrationService;
-        this.finalAnswerProtocolService = finalAnswerProtocolService;
         this.finalReasonGateService = finalReasonGateService;
         this.toolResultFormatter = toolResultFormatter;
         this.toolBatchDependencyPlanner = toolBatchDependencyPlanner;
+        this.taskFailureAnswerService = taskFailureAnswerService;
+        this.modelContextManager = modelContextManager;
+        this.objectMapper = objectMapper;
+    }
+
+    /** 兼容不依赖 Spring 容器的旧测试构造方式，使用默认上下文预算策略。 */
+    public AgentLoopService(Llm llm, ToolRuntime toolRuntime,
+        ToolCallProperties toolCallProperties, ToolExecutionProperties toolExecutionProperties,
+        ToolExecutionScheduler toolExecutionScheduler, AgentExecutionScheduler agentExecutionScheduler,
+        ToolExecutionLifecycleService toolExecutionLifecycleService,
+        EvidenceRegistrationService evidenceRegistrationService,
+        FinalReasonGateService finalReasonGateService, ToolResultFormatter toolResultFormatter,
+        ToolBatchDependencyPlanner toolBatchDependencyPlanner,
+        TaskFailureAnswerService taskFailureAnswerService) {
+        this(llm, toolRuntime, toolCallProperties, toolExecutionProperties, toolExecutionScheduler,
+            agentExecutionScheduler, toolExecutionLifecycleService, evidenceRegistrationService,
+            finalReasonGateService, toolResultFormatter,
+            toolBatchDependencyPlanner, taskFailureAnswerService, ModelContextManager.defaultService(),
+            new ObjectMapper());
     }
 
     /**
@@ -141,15 +171,15 @@ public class AgentLoopService {
      * </p>
      */
     public void runMainLoop(AgentExecutionContext context, Consumer<AgentTaskEvent> eventConsumer) {
-        runMainLoop(context, eventConsumer, () -> false);
+        runMainLoop(context, null, eventConsumer, () -> false);
     }
 
-    /** 执行主循环并在每轮开始前检查停止条件，供任务取消和执行权失效场景使用。 */
-    public void runMainLoop(AgentExecutionContext context, Consumer<AgentTaskEvent> eventConsumer,
-        BooleanSupplier stopChecker) {
+    /** 带请求身份执行主循环，使事件处理器能够写入当前租户对应的 Redis 缓存。 */
+    public void runMainLoop(AgentExecutionContext context, UserRequestContext userContext,
+        Consumer<AgentTaskEvent> eventConsumer, BooleanSupplier stopChecker) {
         eventConsumer.accept(AgentTaskEvent.taskStarted(context.getTaskId(), context.getConversationId(),
             context.getUserMessageId(), context.getAssistantMessageId(), initialStage(context).getDisplayText()));
-        executeLoop(context, new TaskEventWriter() {
+        executeLoop(context, userContext, new TaskEventWriter() {
             @Override
             public void write(AgentTaskEvent event) {
                 eventConsumer.accept(event);
@@ -176,7 +206,7 @@ public class AgentLoopService {
             try {
                 execution.set(agentExecutionScheduler.submit(() -> {
                     try {
-                        executeLoop(context, new TaskEventWriter() {
+                        executeLoop(context, null, new TaskEventWriter() {
                             @Override
                             public void write(AgentTaskEvent event) {
                                 if (!sink.isCancelled()) {
@@ -214,29 +244,48 @@ public class AgentLoopService {
      * 执行步骤：1、调用模型；2、处理无工具响应或执行完整工具批次；
      * 3、刷新下一轮可用工具；4、任务完成后关闭事件流。
      *
-     * <p>为什么使用 while：每一轮都必须等待完整模型响应和整批工具结果，
+     * 为什么使用 while：每一轮都必须等待完整模型响应和整批工具结果，
      * 循环比异步递归更能表达真实执行顺序；也方便在这里叠加次数限制、证据门禁、
      * 取消和
-     * 工具刷新。</p>
+     * 工具刷新。
      *
      * <p>阅读提示：这里的 while 就是最小闭环，向下看
      * {@link #streamModelRound} 和 {@link #executeTools} 即可找到模型与工具调用。</p>
+     *
+     *
+     * 任务排查结束时，模型调用一个结束工具；工具参数可以同时携带自然语言回答，
+     * 这样 Harness 能直接收口任务。旧模型未携带回答时，仍进入下一轮模型回答流程。
+     *
+     * recordFinalReason
+     *   -> 这轮排查得出并提交了最终根因
+     *   -> 结束本轮，并把任务结果设为 RESOLVED
+     *
+     * submitTaskOutcome
+     *   -> 这轮没有最终根因，但仍需要结束本轮
+     *   -> 结果可以是 CONTINUE / NO_CONCLUSION / NEED_USER_CONFIRMATION
      */
-    private void executeLoop(AgentExecutionContext context, TaskEventWriter sink) {
+    private void executeLoop(AgentExecutionContext context, UserRequestContext userContext, TaskEventWriter sink) {
         ToolList availableTools = loadTools(context);
         AgentLoopState state = new AgentLoopState(selectFirstRoundTools(context, availableTools), context.getTaskId());
         while (!sink.isStopped()) {
             emitKnowledgeStage(context, sink, state.modelRequestNumber());
-            LlmMessage modelMessage = streamModelRound(context, state.toolList().tools(), state.modelRequestNumber(), state.thinkingMode(), sink);
-            context.addModelMessage(modelMessage);
+            LlmMessage modelMessage = streamModelRound(context, state.toolList().tools(),
+                state.modelRequestNumber(), state.thinkingMode(), sink);
+            String chatAnswer = parseChatAnswer(context, modelMessage);
+            LlmMessage persistedMessage = chatAnswer == null
+                ? modelMessage : LlmMessage.assistant(chatAnswer, List.of());
+            appendModelEvent(userContext, context, persistedMessage, state.modelRequestNumber());
             if (modelMessage.toolCalls().isEmpty()) {
-                if (handleNoToolResponse(context, modelMessage, sink, state)) {
+                if (handleNoToolResponse(context, modelMessage, chatAnswer, sink, state)) {
                     return;
                 }
                 continue;
             }
             validateToolCallPhase(modelMessage, state);
-            executeTools(context, modelMessage.toolCalls(), sink, state.modelRequestNumber(), state);
+            executeTools(userContext, context, modelMessage.toolCalls(), sink, state.modelRequestNumber(), state);
+            if (completeWithAcceptedAnswer(context, sink)) {
+                return;
+            }
             sink.write(AgentTaskEvent.stageChanged(context.getTaskId(), afterToolStage(context).getDisplayText()));
             refreshLoopState(context, state);
             state.nextModelRequest();
@@ -258,11 +307,15 @@ public class AgentLoopService {
      * 3、只发布最终文本；4、生成任务完成事件。
      */
     private boolean handleNoToolResponse(AgentExecutionContext context, LlmMessage modelMessage,
-        TaskEventWriter sink, AgentLoopState state) {
+        String chatAnswer, TaskEventWriter sink, AgentLoopState state) {
         acceptPersistedFinalReasonIfPresent(context);
+        if (chatAnswer != null) {
+            sink.write(createChatResponse(context, chatAnswer));
+            return true;
+        }
         if (context.getMode() == ConversationMode.PROBLEM && context.getTaskOutcome() == null) {
             if (state.taskOutcomeRetryCount() >= MAX_TASK_OUTCOME_RETRIES) {
-                throw AgentException.conflict("模型未按任务结果协议选择结束方式");
+                throw AgentException.modelProtocolFailure("模型未按任务结果协议选择结束方式");
             }
             state.upgradeThinking(ThinkingUpgradeReason.TASK_OUTCOME_MISSING);
             context.addSystemMessage(LlmMessage.system(TASK_OUTCOME_REQUIRED_PROMPT));
@@ -270,18 +323,39 @@ public class AgentLoopService {
             return false;
         }
         try {
-            sink.write(createFinalResponse(context, modelMessage));
+            AgentTaskEvent finalEvent = createFinalResponse(context, modelMessage);
+            sink.write(finalEvent);
             return true;
         } catch (AgentException exception) {
             if (context.getMode() != ConversationMode.PROBLEM
-                || state.finalAnswerRetryCount() >= MAX_FINAL_ANSWER_RETRIES) {
+                || state.finalAnswerRetryCount() >= MAX_EMPTY_ANSWER_RETRIES) {
                 throw exception;
             }
-            state.upgradeThinking(ThinkingUpgradeReason.FINAL_ANSWER_INVALID);
-            context.addSystemMessage(LlmMessage.system(FINAL_ANSWER_PROTOCOL_PROMPT
-                + "本次回答未通过校验：" + exception.getMessage()));
+            state.upgradeThinking(ThinkingUpgradeReason.FINAL_ANSWER_EMPTY);
+            context.addSystemMessage(LlmMessage.system(EMPTY_ANSWER_RETRY_PROMPT));
             state.retryFinalAnswer();
             return false;
+        }
+    }
+
+    /** 识别任意轮次的闲聊响应，避免普通交流进入排障任务结果重试流程。 */
+    private String parseChatAnswer(AgentExecutionContext context, LlmMessage modelMessage) {
+        if (context.getMode() != ConversationMode.PROBLEM
+            || (modelMessage.toolCalls() != null && !modelMessage.toolCalls().isEmpty())) {
+            return null;
+        }
+        if (modelMessage.content() == null || modelMessage.content().isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(modelMessage.content());
+            if (root == null || !root.isObject() || !"CHAT".equals(root.path("intent").asText())) {
+                return null;
+            }
+            String answer = root.path("answer").asText();
+            return answer == null || answer.isBlank() ? null : answer.trim();
+        } catch (JacksonException exception) {
+            return null;
         }
     }
 
@@ -328,38 +402,43 @@ public class AgentLoopService {
     private LlmMessage streamModelRound(AgentExecutionContext context, List<ToolDefinition> tools,
         int modelRequestNumber, ThinkingMode thinkingMode, TaskEventWriter sink) {
         StringBuilder content = new StringBuilder();
+        ChatProtocolStreamParser chatParser = shouldParseChatProtocol(context)
+            ? new ChatProtocolStreamParser() : null;
         AtomicReference<List<ToolCall>> toolCalls = new AtomicReference<>(List.of());
         AtomicInteger chunkCount = new AtomicInteger();
         AtomicLong firstTextNanos = new AtomicLong(-1);
         AtomicLong lastChunkNanos = new AtomicLong(-1);
         long startedNanos = System.nanoTime();
-        LlmRequest request = new LlmRequest(context.getMessages(), tools, thinkingMode);
-        log.info("模型轮次开始，taskId={}，modelRequestNumber={}，thinkingMode={}，messageCount={}，"
-                + "toolCount={}",
-            context.getTaskId(), modelRequestNumber, thinkingMode, request.messages().size(), request.tools().size());
-        llm.stream(context.getTaskId(), modelRequestNumber, request)
+        LlmRequest request = modelContextManager.prepareRequest(context, tools, thinkingMode);
+        HarnessLog.event("MODEL_ROUND_STARTED", context.getTaskId()).field("modelRequestNumber", modelRequestNumber)
+            .field("thinkingMode", thinkingMode).field("messageCount", request.messages().size())
+            .field("toolCount", request.tools().size()).info();
+        Flux.defer(() -> llm.stream(context.getTaskId(), modelRequestNumber, request))
             .doOnNext(chunk -> {
                 chunkCount.incrementAndGet();
                 lastChunkNanos.set(System.nanoTime());
                 if (chunk.text() != null && !chunk.text().isEmpty()) {
                     firstTextNanos.compareAndSet(-1, System.nanoTime());
                     content.append(chunk.text());
-                    emitModelText(context, chunk.text(), sink);
+                    if (chatParser == null) {
+                        emitModelText(context, chunk.text(), sink, false);
+                    } else {
+                        chatParser.accept(chunk.text(), text -> emitModelText(context, text, sink, true));
+                    }
                 }
                 if (chunk.completed()) {
                     toolCalls.set(chunk.toolCalls());
                 }
             })
-            .doOnError(exception -> log.error(
-                "模型轮次异常，taskId={}，modelRequestNumber={}，elapsedMs={}，chunkCount={}，"
-                    + "lastChunkGapMs={}，exceptionType={}",
-                context.getTaskId(), modelRequestNumber, elapsedMillis(startedNanos), chunkCount.get(),
-                gapMillis(lastChunkNanos), exception.getClass().getSimpleName(), exception))
+            .doOnError(exception -> HarnessLog.event("MODEL_ROUND_FAILED", context.getTaskId())
+                .field("modelRequestNumber", modelRequestNumber).field("durationMs", elapsedMillis(startedNanos))
+                .field("chunkCount", chunkCount.get()).field("lastChunkGapMs", gapMillis(lastChunkNanos))
+                .field("exceptionType", exception.getClass().getSimpleName()).error())
             .blockLast();
-        log.info("模型轮次完成，taskId={}，modelRequestNumber={}，elapsedMs={}，firstTextMs={}，"
-                + "chunkCount={}，toolCallCount={}",
-            context.getTaskId(), modelRequestNumber, elapsedMillis(startedNanos),
-            elapsedSince(startedNanos, firstTextNanos), chunkCount.get(), toolCalls.get().size());
+        HarnessLog.event("MODEL_ROUND_FINISHED", context.getTaskId())
+            .field("modelRequestNumber", modelRequestNumber).field("durationMs", elapsedMillis(startedNanos))
+            .field("firstTextMs", elapsedSince(startedNanos, firstTextNanos)).field("chunkCount", chunkCount.get())
+            .field("toolCallCount", toolCalls.get().size()).info();
         if (!toolCalls.get().isEmpty()) {
             return LlmMessage.assistant(content.toString(), toolCalls.get());
         }
@@ -392,7 +471,8 @@ public class AgentLoopService {
      */
     private ToolList loadTools(AgentExecutionContext context) {
         llm.checkConfigured();
-        List<ToolDefinition> internalTools = context.getMode() == ConversationMode.PROBLEM ? toolRuntime.listInternalTools() : List.of();
+        List<ToolDefinition> internalTools = context.getMode() == ConversationMode.PROBLEM
+            ? toolRuntime.listInternalTools() : toolRuntime.listSnapshotReadTools();
         try {
             List<ToolDefinition> externalTools = toolRuntime.listExternalTools();
             if (context.getMode() == ConversationMode.KNOWLEDGE) {
@@ -462,29 +542,60 @@ public class AgentLoopService {
      * 输出：有文本时发送一个内容事件；空文本不发送事件。
      * 执行步骤：1、读取模型文本；2、记录首个内容耗时；3、发送内容增量事件。
      */
-    private void emitModelText(AgentExecutionContext context, String text, TaskEventWriter sink) {
+    private void emitModelText(AgentExecutionContext context, String text, TaskEventWriter sink,
+        boolean allowBeforeTaskOutcome) {
         if (text == null || text.isBlank()) {
             return;
         }
-        // 问题模式的模型文本必须先通过结构化回答协议，避免未校验内容先展示给用户。
-        if (context.getMode() == ConversationMode.PROBLEM) {
+        // 只有通过结束工具完成证据闭环后才展示问题模式文本，避免工具阶段内容提前泄露给用户。
+        if (!allowBeforeTaskOutcome && context.getMode() == ConversationMode.PROBLEM
+            && context.getTaskOutcome() == null) {
             return;
         }
         if (context.markFirstContentOutput()) {
-            log.info("Agent 接口首字耗时，taskId={}，elapsedMs={}", context.getTaskId(),
-                context.getRequestElapsedMillis());
+            HarnessLog.event("USER_FIRST_TEXT", context.getTaskId())
+                .field("durationMs", context.getRequestElapsedMillis()).info();
         }
         sink.write(AgentTaskEvent.contentDelta(context.getTaskId(), text,
             generatedContentStage(context).getDisplayText()));
+    }
+
+    /** 任务结果尚未确定时，只解析闲聊协议，避免排障过程文本提前展示。 */
+    private boolean shouldParseChatProtocol(AgentExecutionContext context) {
+        return context.getMode() == ConversationMode.PROBLEM && context.getTaskOutcome() == null;
     }
 
     /**
      * 执行一轮模型返回的全部工具调用，并在批次屏障完成后统一回填消息。
      *
      * <p>执行步骤：1、校验调用标识和参数；2、创建 PENDING 记录；3、按并发上限执行；
-     * 4、等待本轮全部工具终态；5、按模型原始顺序追加工具结果。</p>
+     * 4、等待本轮全部工具终态；5、按原始顺序追加结果并记录屏障完成，
+     * 异常只记录批次中止。</p>
      */
-    private void executeTools(AgentExecutionContext context, List<ToolCall> toolCalls,
+    private void executeTools(UserRequestContext userContext, AgentExecutionContext context,
+        List<ToolCall> toolCalls,
+        TaskEventWriter sink, int modelRound, AgentLoopState state) {
+        long startedNanos = System.nanoTime();
+        HarnessLog.event("TOOL_BATCH_STARTED", context.getTaskId()).field("modelRequestNumber", modelRound)
+            .field("toolCallCount", toolCalls.size())
+            .field("maxConcurrency", toolExecutionProperties.getMaxConcurrencyPerTask()).info();
+        try {
+            executeToolBatch(userContext, context, toolCalls, sink, modelRound, state);
+            HarnessLog.event("TOOL_BATCH_FINISHED", context.getTaskId()).field("modelRequestNumber", modelRound)
+                .field("toolCallCount", toolCalls.size()).field("durationMs", elapsedMillis(startedNanos))
+                .field("resultsAppended", true).info();
+        } catch (RuntimeException | Error exception) {
+            HarnessLog.event("TOOL_BATCH_STOPPED", context.getTaskId()).field("modelRequestNumber", modelRound)
+                .field("durationMs", elapsedMillis(startedNanos))
+                .field("exceptionType", exception.getClass().getSimpleName()).warn();
+            throw exception;
+        }
+    }
+
+    /** 1、串行规划和落库；2、并发执行独立工具；3、等待全部结果；
+     * 4、统一回填和更新上下文。 */
+    private void executeToolBatch(UserRequestContext userContext, AgentExecutionContext context,
+        List<ToolCall> toolCalls,
         TaskEventWriter sink, int modelRound, AgentLoopState state) {
         validateToolCallIds(toolCalls);
         List<ToolCallValidationResult> decisions = isSingleTerminalToolCall(toolCalls)
@@ -496,9 +607,12 @@ public class AgentLoopService {
         upgradeThinkingIfNeeded(state, decisions);
         List<PreparedToolExecution> prepared = toolRuntime.prepareExecutions(decisions);
         createPendingExecutions(context, prepared);
+        prepared.forEach(execution -> HarnessLog.event("TOOL_PENDING", context.getTaskId())
+            .field("modelRequestNumber", modelRound).field("toolCallId", execution.toolCall().id())
+            .field("toolName", execution.toolCall().name()).field("executable", execution.isExecutable()).info());
         sink.write(AgentTaskEvent.stageChanged(context.getTaskId(), toolStage(context, toolCalls).getDisplayText()));
         List<ToolResultWithPlan> results = executePreparedTools(context, prepared, toolCalls, sink, modelRound);
-        appendToolResults(context, results);
+        appendToolResults(userContext, context, results, modelRound);
         applyAcceptedTaskOutcome(context, results);
         upgradeThinkingForResults(state, results);
     }
@@ -571,22 +685,40 @@ public class AgentLoopService {
                 execution.toolCall().name(), toolStage(context, toolCalls).getDisplayText(),
                 ToolDisplayResolver.displayName(execution.toolCall().name())));
             try {
+                long submittedNanos = System.nanoTime();
                 Future<ToolResultWithPlan> future = toolExecutionScheduler.submitTask(
                     execution.toolCall().name(), () ->
-                        new ToolResultWithPlan(toolIndex, runTool(context, execution, modelRound)));
+                        new ToolResultWithPlan(toolIndex, runTool(context, execution, modelRound, submittedNanos)));
                 submittedTools.add(new SubmittedTool(toolIndex, execution, future));
             } catch (RuntimeException exception) {
                 ToolExecutionResult rejected = createToolFailure(context, execution.toolCall(),
                     System.nanoTime(), exception);
                 saveToolState(context, rejected);
                 results.add(new ToolResultWithPlan(toolIndex, rejected));
+                logCollectedToolResult(context.getTaskId(), modelRound, rejected);
                 sink.write(AgentTaskEvent.toolCallCompleted(context.getTaskId(), toToolResponse(rejected)));
             }
         }
         for (SubmittedTool submittedTool : submittedTools) {
             ToolResultWithPlan result = waitForTool(context, submittedTool);
             results.add(result);
+            logCollectedToolResult(context.getTaskId(), modelRound, result.result());
             sink.write(AgentTaskEvent.toolCallCompleted(context.getTaskId(), toToolResponse(result.result())));
+        }
+    }
+
+    /** 记录汇聚到的模型可见工具结果；时间戳表示汇聚时刻，实际调用耗时使用 durationMs。
+     */
+    private void logCollectedToolResult(String taskId, int modelRound, ToolExecutionResult result) {
+        HarnessLog.Entry event = HarnessLog.event("TOOL_RESULT_COLLECTED", taskId)
+            .field("modelRequestNumber", modelRound).field("toolCallId", result.getToolCallId())
+            .field("toolName", result.getToolName()).field("status", result.getStatus())
+            .field("errorType", result.getErrorType()).field("durationMs", result.getDurationMillis())
+            .field("attempts", result.getAttempts()).field("evidenceCount", result.getEvidenceIds().size());
+        if (result.isSuccess()) {
+            event.info();
+        } else {
+            event.warn();
         }
     }
 
@@ -614,7 +746,7 @@ public class AgentLoopService {
                 continue;
             }
             if (ToolRuntime.RECORD_FINAL_REASON.equals(result.getToolName())) {
-                context.acceptTaskOutcome(TaskOutcome.RESOLVED, null);
+                context.acceptTaskOutcome(TaskOutcome.RESOLVED, null, readAcceptedAnswer(result));
                 continue;
             }
             if (!ToolRuntime.SUBMIT_TASK_OUTCOME.equals(result.getToolName())) {
@@ -623,8 +755,30 @@ public class AgentLoopService {
             TaskOutcome outcome = TaskOutcome.valueOf(result.getResult().path("outcome").asText());
             String waitingData = outcome == TaskOutcome.NEED_USER_CONFIRMATION
                 ? result.getResult().toString() : null;
-            context.acceptTaskOutcome(outcome, waitingData);
+            context.acceptTaskOutcome(outcome, waitingData, readAcceptedAnswer(result));
         }
+    }
+
+    /** 结束工具携带回答时直接完成任务，避免再次请求模型；没有回答时保持原两阶段流程。
+     * 兼容旧模型是为了避免升级期间改变已有任务协议。
+     */
+    private boolean completeWithAcceptedAnswer(AgentExecutionContext context, TaskEventWriter sink) {
+        String answer = context.getAcceptedAnswer();
+        if (answer == null || answer.isBlank()) {
+            return false;
+        }
+        String stage = generatedContentStage(context).getDisplayText();
+        sink.write(AgentTaskEvent.stageChanged(context.getTaskId(), stage));
+        sink.write(AgentTaskEvent.contentDelta(context.getTaskId(), answer, stage));
+        sink.write(createFinalResponse(context, answer));
+        return true;
+    }
+
+    /** 从已通过 Harness 接受的结束工具结果读取自然语言回答。 */
+    private String readAcceptedAnswer(ToolExecutionResult result) {
+        JsonNode answer = result.getResult().get("answer");
+        return answer != null && answer.isTextual() && !answer.asText().isBlank()
+            ? answer.asText().trim() : null;
     }
 
     /** 返回任务开始阶段，按模式建立用户可理解的进度语义。 */
@@ -665,11 +819,12 @@ public class AgentLoopService {
      * 输出：成功、拒绝、失败或超时的统一工具结果；单个工具失败不会影响
      * 同批其他工具。
      * 执行步骤：1、拒绝不可执行的调用；2、标记工具开始执行；
-     * 3、调用内部或外部工具；
+     * 3、记录线程排队耗时并调用内部或外部工具；
      * 4、登记成功证据；5、保存最终状态并返回结果。
      */
     private ToolExecutionResult runTool(AgentExecutionContext context, PreparedToolExecution execution,
-        int modelRound) {
+        int modelRound, long submittedNanos) {
+        long queueWaitMs = elapsedMillis(submittedNanos);
         ToolCall toolCall = execution.toolCall();
         if (!execution.isExecutable()) {
             ToolExecutionResult rejected = ToolExecutionResult.error(toolCall.id(), toolCall.name(),
@@ -682,14 +837,17 @@ public class AgentLoopService {
         ToolExecutionResult result;
         try {
             markToolRunning(context, toolCall.id());
+            HarnessLog.event("TOOL_RUNNING", context.getTaskId()).field("modelRequestNumber", modelRound)
+                .field("toolCallId", toolCall.id()).field("toolName", toolCall.name())
+                .field("queueWaitMs", queueWaitMs).info();
             result = toolRuntime.execute(context.getTaskId(), context.getExecutorId(),
                 context.getExecutionVersion(), modelRound, execution);
             result = saveToolResult(context, execution, result);
         } catch (Throwable exception) {
             result = createToolFailure(context, toolCall, startedNanos, exception);
         }
-        saveToolState(context, result);
-        return result;
+        String snapshotKey = saveToolState(context, result);
+        return snapshotKey == null ? result : result.withSnapshotKey(snapshotKey);
     }
 
     /**
@@ -739,9 +897,9 @@ public class AgentLoopService {
      * 执行步骤：1、按工具调用编号定位记录；2、写入成功、失败、拒绝或未知状态；
      * 3、记录耗时和错误信息。
      */
-    private void saveToolState(AgentExecutionContext context, ToolExecutionResult result) {
-        toolExecutionLifecycleService.completeExecution(context.getTaskId(), context.getExecutorId(),
-            context.getExecutionVersion(), result);
+    private String saveToolState(AgentExecutionContext context, ToolExecutionResult result) {
+        return toolExecutionLifecycleService.completeExecutionAndGetSnapshotKey(context.getTaskId(),
+            context.getExecutorId(), context.getExecutionVersion(), result);
     }
 
     /** 生成单个工具的失败终态，区分容量拒绝和执行阶段异常。 */
@@ -770,15 +928,39 @@ public class AgentLoopService {
      * 执行步骤：1、按模型返回位置排序；2、保存工具执行摘要；
      * 3、格式化工具消息；4、一次性回填上下文。
      */
-    private void appendToolResults(AgentExecutionContext context, List<ToolResultWithPlan> results) {
+    private void appendToolResults(UserRequestContext userContext, AgentExecutionContext context,
+        List<ToolResultWithPlan> results, int modelRound) {
         List<ToolExecutionResult> orderedResults = results.stream()
             .sorted(Comparator.comparingInt(ToolResultWithPlan::index))
             .map(ToolResultWithPlan::result).toList();
         context.addToolExecutions(orderedResults);
-        List<ToolResult> responses = orderedResults.stream()
-            .map(result -> new ToolResult(result.getToolCallId(), result.getToolName(),
-                toolResultFormatter.formatForModel(result))).toList();
-        context.addToolResponseMessage(responses);
+        List<String> formattedResults = toolResultFormatter.formatBatchForModel(orderedResults);
+        List<ToolResult> responses = new ArrayList<>();
+        for (int index = 0; index < orderedResults.size(); index++) {
+            ToolExecutionResult result = orderedResults.get(index);
+            responses.add(new ToolResult(result.getToolCallId(), result.getToolName(), formattedResults.get(index)));
+        }
+        appendToolResultEvents(userContext, context, responses, modelRound);
+    }
+
+    /** 由统一事件处理器按 MySQL、Redis、内存顺序追加模型决策事件。 */
+    private void appendModelEvent(UserRequestContext userContext, AgentExecutionContext context,
+        LlmMessage message, int modelRound) {
+        if (conversationEventAppendService == null) {
+            context.addModelMessage(message);
+            return;
+        }
+        conversationEventAppendService.appendModelMessage(userContext, context, message, modelRound);
+    }
+
+    /** 由统一事件处理器按批次保存工具结果，保持与工具调用标识的关联。 */
+    private void appendToolResultEvents(UserRequestContext userContext, AgentExecutionContext context,
+        List<ToolResult> results, int modelRound) {
+        if (conversationEventAppendService == null) {
+            context.addToolResponseMessage(results);
+            return;
+        }
+        conversationEventAppendService.appendToolResults(userContext, context, results, modelRound);
     }
 
     /** 已持久化的最终原因可以恢复 RESOLVED 结束许可，避免只依赖进程内状态。 */
@@ -793,8 +975,14 @@ public class AgentLoopService {
      * 根据任务结果判断模型是否可以提交最终回答。
      * 执行步骤：1、知识答疑默认继续会话；2、问题排查要求已接受的任务结果；
      * 3、RESOLVED 再次检查数据库最终原因门禁；4、生成带任务结果的完成事件。
+     * 最终回答使用模型自然语言，流式增量已在本轮模型响应期间直接发出。
      */
     private AgentTaskEvent createFinalResponse(AgentExecutionContext context, LlmMessage modelMessage) {
+        return createFinalResponse(context, modelMessage.content());
+    }
+
+    /** 使用结束工具已经提交的自然语言回答直接创建完成事件。 */
+    private AgentTaskEvent createFinalResponse(AgentExecutionContext context, String answer) {
         TaskOutcome outcome = context.getMode() == ConversationMode.KNOWLEDGE
             ? TaskOutcome.CONTINUE : context.getTaskOutcome();
         if (outcome == null) {
@@ -804,24 +992,24 @@ public class AgentLoopService {
             && !finalReasonGateService.hasAcceptedFinalReason(context.getTaskId())) {
             throw AgentException.conflict("模型尚未提交通过证据门禁的最终原因");
         }
-        if (context.getMode() == ConversationMode.PROBLEM) {
-            FinalAnswerProtocolService.ValidatedAnswer answer = finalAnswerProtocolService.validate(
-                context.getTaskId(), context.getProblemId(), outcome, modelMessage.content());
-            return createCompletedEvent(context, answer.content(), outcome, answer.claims());
-        }
-        return createCompletedEvent(context, modelMessage.content(), outcome, List.of());
+        return createCompletedEvent(context, answer, outcome);
+    }
+
+    /** 生成普通交流完成事件；普通交流不属于排障结论，不需要证据断言。 */
+    private AgentTaskEvent createChatResponse(AgentExecutionContext context, String answer) {
+        return AgentTaskEvent.chatCompleted(context.getTaskId(), answer, context.getModelRequestCount(),
+            context.getRequestElapsedMillis());
     }
 
     /** 生成完成事件，同时返回脱敏后的工具执行摘要。 */
-    private AgentTaskEvent createCompletedEvent(AgentExecutionContext context, String answer,
-        TaskOutcome outcome, List<AnswerClaim> answerClaims) {
+    private AgentTaskEvent createCompletedEvent(AgentExecutionContext context, String answer, TaskOutcome outcome) {
         if (answer == null || answer.isBlank()) {
             throw AgentException.dependencyUnavailable("模型结束任务但没有返回最终文本");
         }
         List<ToolExecutionResponse> executions = context.getToolExecutions().stream()
             .map(this::toToolResponse).toList();
         return AgentTaskEvent.taskCompleted(context.getTaskId(), answer, context.getModelRequestCount(), executions,
-            context.getRequestElapsedMillis(), outcome, context.getWaitingData(), answerClaims);
+            context.getRequestElapsedMillis(), outcome, context.getWaitingData());
     }
 
     /** 工具调用 ID 必须唯一，保证并发完成后可以准确回填模型消息。 */
@@ -899,8 +1087,10 @@ public class AgentLoopService {
     private AgentTaskEvent createFailedEvent(AgentExecutionContext context, Throwable exception) {
         if (exception instanceof AgentException agentException) {
             log.warn("Agent 任务执行失败: {}", agentException.getMessage(), agentException.getCause());
+            String answer = agentException.getErrorCode() == AgentErrorCode.MODEL_PROTOCOL_FAILURE
+                ? taskFailureAnswerService.renderModelProtocolFailure(context) : null;
             return AgentTaskEvent.taskFailed(context.getTaskId(), agentException.getErrorCode().getCode(),
-                agentException.getMessage(), context.getRequestElapsedMillis());
+                agentException.getMessage(), answer, context.getRequestElapsedMillis());
         }
         log.error("Agent 任务执行发生未处理异常", exception);
         return AgentTaskEvent.taskFailed(context.getTaskId(), "AGENT_INTERNAL_ERROR", "Agent 任务执行失败",
@@ -926,6 +1116,133 @@ public class AgentLoopService {
     /** 根据工具名称判断是否由 Agent 内部证据工具处理。 */
     private boolean isInternalTool(String toolName) {
         return toolRuntime.isInternalTool(toolName);
+    }
+
+    /**
+     * 解析任意轮次闲聊协议中的可见回答增量。
+     *
+     * <p>闲聊仍需要 intent 字段来区分闲聊和排障，但不能把 JSON 直接发给用户；
+     * 这里只在确认 intent 为 CHAT 后，逐步解码 answer 字段，保留真正的流式体验。</p>
+     */
+    private static final class ChatProtocolStreamParser {
+
+        private final StringBuilder rawContent = new StringBuilder();
+        private int answerStart = -1;
+        private int emittedLength;
+
+        private void accept(String chunk, Consumer<String> emitter) {
+            rawContent.append(chunk);
+            locateAnswerStart();
+            if (answerStart < 0) {
+                return;
+            }
+            String decodedAnswer = decodeAnswerPrefix(rawContent.substring(answerStart));
+            if (decodedAnswer.length() <= emittedLength) {
+                return;
+            }
+            emitter.accept(decodedAnswer.substring(emittedLength));
+            emittedLength = decodedAnswer.length();
+        }
+
+        /** 只接受 intent=CHAT 后的 answer 字符串，防止排障响应的普通文本误展示。 */
+        private void locateAnswerStart() {
+            int intentIndex = rawContent.indexOf("\"intent\"");
+            int chatIndex = intentIndex < 0 ? -1 : rawContent.indexOf("\"CHAT\"", intentIndex);
+            int answerIndex = chatIndex < 0 ? -1 : rawContent.indexOf("\"answer\"");
+            if (answerIndex < 0) {
+                return;
+            }
+            int colonIndex = rawContent.indexOf(":", answerIndex + 8);
+            if (colonIndex < 0) {
+                return;
+            }
+            for (int index = colonIndex + 1; index < rawContent.length(); index++) {
+                if (Character.isWhitespace(rawContent.charAt(index))) {
+                    continue;
+                }
+                if (rawContent.charAt(index) == '"') {
+                    answerStart = index + 1;
+                }
+                return;
+            }
+        }
+
+        /** 查找未转义的结束引号；没有结束引号时只解码已经完整到达的前缀。 */
+        private String decodeAnswerPrefix(String rawAnswer) {
+            int endIndex = findClosingQuote(rawAnswer);
+            String value = rawAnswer.substring(0, endIndex);
+            StringBuilder decoded = new StringBuilder(value.length());
+            for (int index = 0; index < value.length(); index++) {
+                char current = value.charAt(index);
+                if (current != '\\') {
+                    decoded.append(current);
+                    continue;
+                }
+                if (!appendEscapedCharacter(value, decoded, index)) {
+                    break;
+                }
+                index = nextEscapeIndex(value, index);
+            }
+            return decoded.toString();
+        }
+
+        /** 解码一个完整转义序列；不完整序列留待下一次模型增量继续处理。 */
+        private boolean appendEscapedCharacter(String value, StringBuilder decoded, int index) {
+            if (index + 1 >= value.length()) {
+                return false;
+            }
+            char escaped = value.charAt(index + 1);
+            if (escaped == 'u') {
+                if (index + 5 >= value.length()) {
+                    return false;
+                }
+                int codePoint = 0;
+                for (int offset = 2; offset <= 5; offset++) {
+                    int digit = Character.digit(value.charAt(index + offset), 16);
+                    if (digit < 0) {
+                        return false;
+                    }
+                    codePoint = codePoint * 16 + digit;
+                }
+                decoded.append((char) codePoint);
+                return true;
+            }
+            String escapedCharacters = "\\\"\\\\/bfnrt";
+            int escapedIndex = escapedCharacters.indexOf(escaped);
+            if (escapedIndex < 0) {
+                return false;
+            }
+            decoded.append(switch (escaped) {
+                case 'b' -> '\b';
+                case 'f' -> '\f';
+                case 'n' -> '\n';
+                case 'r' -> '\r';
+                case 't' -> '\t';
+                default -> escaped;
+            });
+            return true;
+        }
+
+        private int nextEscapeIndex(String value, int index) {
+            return value.charAt(index + 1) == 'u' ? index + 5 : index + 1;
+        }
+
+        private int findClosingQuote(String value) {
+            for (int index = 0; index < value.length(); index++) {
+                if (value.charAt(index) == '"' && !isEscaped(value, index)) {
+                    return index;
+                }
+            }
+            return value.length();
+        }
+
+        private boolean isEscaped(String value, int index) {
+            int slashCount = 0;
+            for (int cursor = index - 1; cursor >= 0 && value.charAt(cursor) == '\\'; cursor--) {
+                slashCount++;
+            }
+            return slashCount % 2 == 1;
+        }
     }
 
     /** 当前模型轮次可用的不可变工具列表。 */
@@ -995,7 +1312,8 @@ public class AgentLoopService {
         private void upgradeThinking(ThinkingUpgradeReason reason) {
             if (thinkingMode == ThinkingMode.FAST) {
                 thinkingMode = ThinkingMode.DEEP;
-                log.info("模型思考模式升级，taskId={}，mode=DEEP，reason={}", taskId, reason);
+                HarnessLog.event("THINKING_MODE_CHANGED", taskId).field("modelRequestNumber", modelRequestNumber)
+                    .field("thinkingMode", thinkingMode).field("reason", reason).info();
             }
         }
 

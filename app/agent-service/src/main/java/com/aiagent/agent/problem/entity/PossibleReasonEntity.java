@@ -3,7 +3,7 @@ package com.aiagent.agent.problem.entity;
 import com.aiagent.agent.problem.enums.FinalReasonRole;
 import com.aiagent.agent.problem.enums.PossibleReasonStatus;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.Data;
 
 /**
@@ -24,6 +24,6 @@ public class PossibleReasonEntity {
     private Integer finalRank;
     private int createdRound;
     private int version;
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+    private Instant createdAt;
+    private Instant updatedAt;
 }

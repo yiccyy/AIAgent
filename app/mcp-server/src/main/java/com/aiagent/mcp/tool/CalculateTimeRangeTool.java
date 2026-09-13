@@ -18,7 +18,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class CalculateTimeRangeTool implements McpToolHandler<CalculateTimeRangeToolRequest> {
 
-    private static final String DEFAULT_TIME_ZONE = "Asia/Shanghai";
     private static final int MAX_LOOKBACK_MINUTES = 10_080;
     private static final String TOOL_NAME = "calculateTimeRange";
     private static final String TOOL_DESCRIPTION =
@@ -61,7 +60,7 @@ public class CalculateTimeRangeTool implements McpToolHandler<CalculateTimeRange
     }
 
     private ZoneId readZoneId(Object value) {
-        String timeZone = value == null ? DEFAULT_TIME_ZONE : String.valueOf(value).trim();
+        String timeZone = value == null ? ZoneId.systemDefault().getId() : String.valueOf(value).trim();
         if (timeZone.isEmpty()) {
             throw new IllegalArgumentException("timeZone 不能为空");
         }

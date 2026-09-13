@@ -13,7 +13,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,7 +53,7 @@ class ConversationQueryServiceTests {
         EvidenceEntity evidence = new EvidenceEntity();
         evidence.setId(92L);
         evidence.setSourceType("TRACE");
-        evidence.setCreatedAt(LocalDateTime.of(2026, 9, 6, 12, 21, 40));
+        evidence.setCreatedAt(Instant.parse("2026-09-06T12:21:40Z"));
         evidence.setEvidenceSummary("{\"description\":\"工具执行成功\",\"result\":{\"code\":0,"
             + "\"coupon_scope\":\"movie\",\"current_content_type\":\"variety\"}}");
         when(conversationMapper.findEvidenceInProblem("task-1", "problem-1", 92L)).thenReturn(evidence);

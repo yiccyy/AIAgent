@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -44,5 +45,16 @@ class CurrentTimeToolTests {
         assertThatThrownBy(() -> tool.execute(request))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("不是有效时区");
+    }
+
+    @Test
+    void shouldUseSystemTimeZoneWhenTimeZoneIsMissing() {
+        // 1、不传业务时区；2、读取服务端系统时间；3、验证返回的时区来自运行环境。
+        CurrentTimeToolRequest request = new CurrentTimeToolRequest();
+
+        Map<String, Object> envelope = tool.execute(request);
+
+        Map<?, ?> result = (Map<?, ?>) envelope.get("result");
+        assertThat(result.get("timeZone")).isEqualTo(ZoneId.systemDefault().getId());
     }
 }

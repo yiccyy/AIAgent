@@ -1,6 +1,6 @@
 package com.aiagent.agent.problem.entity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.Data;
 
 /**
@@ -16,6 +16,6 @@ public class ProblemTargetEntity {
     private String role;
     private String status;
     private String reason;
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+    private Instant createdAt;
+    private Instant updatedAt;
 }

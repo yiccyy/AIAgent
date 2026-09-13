@@ -3,6 +3,7 @@ package com.aiagent.mcp.config.properties;
 import com.aiagent.mcp.config.properties.AppProperties.RagClientProperties;
 import com.aiagent.mcp.config.properties.AppProperties.ToolPublicationProperties;
 
+import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -20,5 +21,11 @@ public class AppPropertiesBeansConfiguration {
     @Bean
     public AppProperties.RagClientProperties ragClientProperties(AppProperties properties) {
         return properties.getRagClient();
+    }
+
+    /** 统一提供 UTC 时钟，避免 Mock 数据和生产代码依赖机器默认时区。 */
+    @Bean
+    public Clock utcClock() {
+        return Clock.systemUTC();
     }
 }

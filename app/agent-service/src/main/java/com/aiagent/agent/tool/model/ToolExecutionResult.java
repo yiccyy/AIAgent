@@ -38,11 +38,13 @@ public class ToolExecutionResult {
     private String schemaHash;
     /** 本次成功工具结果自动登记的证据主键。 */
     private final List<Long> evidenceIds;
+    /** 大结果快照的 KV key，仅在快照已经可回读时提供给模型。 */
+    private final String snapshotKey;
 
     /** 保存工具调用关联信息、统一状态和模型可见的安全内容。 */
     private ToolExecutionResult(String toolCallId, String toolName, ToolResultStatus status, String description,
         JsonNode result, ToolErrorType errorType, boolean retryable, int attempts, String argumentsJson,
-        long durationMillis, List<Long> evidenceIds) {
+        long durationMillis, List<Long> evidenceIds, String snapshotKey) {
         this.toolCallId = toolCallId;
         this.toolName = toolName;
         this.status = status;
@@ -55,6 +57,7 @@ public class ToolExecutionResult {
         this.durationMillis = durationMillis;
         this.schemaHash = null;
         this.evidenceIds = evidenceIds == null ? List.of() : List.copyOf(evidenceIds);
+        this.snapshotKey = snapshotKey;
     }
 
     /** 创建模型可见的成功工具结果，并保留实际远程调用尝试次数。 */
@@ -64,7 +67,7 @@ public class ToolExecutionResult {
             throw new IllegalArgumentException("成功结果只能使用 SUCCESS 或 SUCCESS_NO_DATA");
         }
         return new ToolExecutionResult(toolCallId, toolName, status, description, result, null, false,
-            attempts, "{}", 0, List.of());
+            attempts, "{}", 0, List.of(), null);
     }
 
     /** 创建统一失败工具结果，并根据错误类型映射模型可见的终态。 */
@@ -73,7 +76,7 @@ public class ToolExecutionResult {
         ToolResultStatus status = mapErrorStatus(errorType);
         String description = ToolResultDescriptionConstants.fromErrorType(errorType);
         return new ToolExecutionResult(toolCallId, toolName, status, description, null, errorType,
-            retryable, attempts, "{}", 0, List.of());
+            retryable, attempts, "{}", 0, List.of(), null);
     }
 
     /** 1、接收远端明确声明的失败状态；2、保留其安全描述并补充内部错误类型。 */
@@ -83,14 +86,14 @@ public class ToolExecutionResult {
             throw new IllegalArgumentException("远端失败结果不能使用成功状态");
         }
         return new ToolExecutionResult(toolCallId, toolName, status, description, null, errorType,
-            false, attempts, "{}", 0, List.of());
+            false, attempts, "{}", 0, List.of(), null);
     }
 
     /** 为工具结果补充已校验参数和耗时，供审计和问题定位使用。 */
     public ToolExecutionResult withCallDetails(String argumentsJson, long durationMillis) {
         String safeArguments = argumentsJson == null || argumentsJson.isBlank() ? "{}" : argumentsJson;
         ToolExecutionResult result = new ToolExecutionResult(toolCallId, toolName, status, description, this.result,
-            errorType, retryable, attempts, safeArguments, Math.max(durationMillis, 0), evidenceIds);
+            errorType, retryable, attempts, safeArguments, Math.max(durationMillis, 0), evidenceIds, snapshotKey);
         result.schemaHash = schemaHash;
         return result;
     }
@@ -98,7 +101,7 @@ public class ToolExecutionResult {
     /** 绑定本次工具调用使用的工具定义哈希，支持一致性审计和变更排查。 */
     public ToolExecutionResult withSchemaHash(String hash) {
         ToolExecutionResult result = new ToolExecutionResult(toolCallId, toolName, status, description, this.result,
-            errorType, retryable, attempts, argumentsJson, durationMillis, evidenceIds);
+            errorType, retryable, attempts, argumentsJson, durationMillis, evidenceIds, snapshotKey);
         result.schemaHash = hash;
         return result;
     }
@@ -106,7 +109,15 @@ public class ToolExecutionResult {
     /** 1、保留工具结果；2、绑定 Harness 自动登记的证据主键。 */
     public ToolExecutionResult withEvidenceIds(List<Long> ids) {
         ToolExecutionResult result = new ToolExecutionResult(toolCallId, toolName, status, description, this.result,
-            errorType, retryable, attempts, argumentsJson, durationMillis, ids);
+            errorType, retryable, attempts, argumentsJson, durationMillis, ids, snapshotKey);
+        result.schemaHash = schemaHash;
+        return result;
+    }
+
+    /** 绑定大结果快照 key，供模型决定是否调用只读回读工具。 */
+    public ToolExecutionResult withSnapshotKey(String key) {
+        ToolExecutionResult result = new ToolExecutionResult(toolCallId, toolName, status, description, this.result,
+            errorType, retryable, attempts, argumentsJson, durationMillis, evidenceIds, key);
         result.schemaHash = schemaHash;
         return result;
     }

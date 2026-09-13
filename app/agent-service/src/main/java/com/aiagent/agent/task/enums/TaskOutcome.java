@@ -5,7 +5,7 @@ package com.aiagent.agent.task.enums;
  */
 public enum TaskOutcome {
     /**
-     * 暂时没有结论，继续排查
+     * 本轮对话结束，但同一个 Problem 还没解决，下一次用户输入可以继续排查。
      */
     CONTINUE,
     /**
@@ -17,7 +17,7 @@ public enum TaskOutcome {
      */
     RESOLVED,
     /**
-     * 证据不足，无法得出结论
+     * 本次排查无法确认根因
      */
-    NO_CONCLUSION
+    UNABLE_TO_CONFIRM
 }

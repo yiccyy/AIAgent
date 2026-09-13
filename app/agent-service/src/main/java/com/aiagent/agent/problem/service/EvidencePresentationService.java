@@ -4,6 +4,7 @@ import com.aiagent.agent.problem.entity.EvidenceEntity;
 import com.aiagent.agent.task.model.AnswerEvidence;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -29,7 +30,9 @@ public class EvidencePresentationService {
     private static final int MAX_HIGHLIGHTS = 8;
     private static final int MAX_FIELD_LENGTH = 100;
     private static final int MAX_SUMMARY_LENGTH = 420;
-    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    /** 绝对时间按 UTC 输出，业务数据时间仍保留数据库中的业务日历字段。 */
+    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter
+        .ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneOffset.UTC);
     private static final Map<String, String> FIELD_LABELS = Map.ofEntries(
         Map.entry("mid", "用户"),
         Map.entry("season_id", "seasonid"),

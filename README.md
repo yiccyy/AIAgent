@@ -120,7 +120,8 @@ aiagent:conversation:{tenant_id:user_id:conversation_id}:metadata  -> Hash
 aiagent:conversation:{tenant_id:user_id:conversation_id}:task-lock -> String
 ```
 
-消息通过 `RPUSH` 增量追加；Hash 保存 `user_message_count`、`summary`、`last_summarized_sequence` 和 `last_updated`。
+消息通过 `RPUSH` 增量追加；Hash 保存 `user_message_count`、`summary`、`tool_summary`、
+`last_summarized_sequence` 和 `last_updated`。
 Lua 脚本原子更新消息、轮次及两个 Key 的七天 TTL。缓存缺失或损坏时从 MySQL 自动重新生成。
 
 `mcp-server` 使用无状态 Streamable HTTP 地址 `http://localhost:8081/api/mcp`。服务端不保存 MCP 会话状态，
@@ -285,9 +286,9 @@ curl --request POST http://localhost:8201/internal/v1/rag/search \
 可以分别属于不同知识库。保留这个字段可以保证检索范围明确、知识域相互隔离、权限校验有落点，
 并且让调用链能够审计本次回答使用了哪个知识库。
 
-当前测试数据使用 `kb-1` 作为示例标识；后续由 `rag-manager` 创建知识库时生成真实标识，
-Agent 通过工具参数传入目标标识。即使当前只有一个知识库，也不应该把它悄悄写死，
-否则未来增加第二个知识库时会改变工具定义和调用语义。
+当前知识答疑暂时复用入口定位配置中的 `service-description` 知识库。该标识由 MCP 服务端配置注入，
+不会出现在模型可见的工具参数中；RAG 内部请求仍保留该字段，用于检索范围隔离和结果审计。
+后续增加多个知识库时，应在 Harness 中增加服务端知识库路由，不应把真实标识直接交给用户或模型填写。
 
 服务可以拥有自己的数据库，但不能跨服务直接读写其他服务的数据。无状态服务不需要为了形式上的独立而强制建库。
 

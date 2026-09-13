@@ -11,6 +11,7 @@ import com.aiagent.agent.conversation.entity.ConversationSummaryEntity;
 import com.aiagent.agent.conversation.service.ConversationCacheService;
 import com.aiagent.agent.conversation.service.ConversationQueryService;
 import com.aiagent.agent.conversation.service.ConversationSummaryService;
+import com.aiagent.agent.conversation.service.ToolSummaryCodec;
 import com.aiagent.agent.task.entity.AgentTaskEntity;
 import com.aiagent.agent.task.model.TaskStartResult;
 import com.aiagent.agent.tool.service.ToolCallComparisonKeyGenerator;
@@ -26,6 +27,11 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import com.aiagent.agent.llm.model.LlmMessage;
@@ -50,7 +56,8 @@ class AgentExecutionContextBuilderTests {
         ToolCallComparisonKeyGenerator comparisonKeyGenerator = new ToolCallComparisonKeyGenerator(new ObjectMapper());
         AgentExecutionContextBuilder contextBuilder = new AgentExecutionContextBuilder(cacheService,
             queryService, summaryService, conversationProperties, toolCallProperties,
-            comparisonKeyGenerator, new ContextTokenEstimator());
+            comparisonKeyGenerator, new ContextTokenEstimator(), new ToolSummaryCodec(new ObjectMapper()),
+            Clock.fixed(Instant.parse("2026-09-12T12:34:56Z"), ZoneOffset.UTC));
         TaskStartResult taskStartResult = taskStartResult();
         ConversationCacheData cacheData = new ConversationCacheData(List.of(
             cacheMessage(1L, 1, "USER", "COMPLETED", "旧问题", true),
@@ -65,11 +72,16 @@ class AgentExecutionContextBuilderTests {
             new UserRequestContext("tenant", "user"), taskStartResult);
 
         StepVerifier.create(result).assertNext(context -> {
+            String expectedRuntimeTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss XXX")
+                .format(Instant.parse("2026-09-12T12:34:56Z").atZone(ZoneId.systemDefault()));
             assertThat(context.getMessages()).extracting(LlmMessage::role)
                 .containsExactly(LlmMessage.Role.SYSTEM, LlmMessage.Role.SYSTEM, LlmMessage.Role.USER,
-                    LlmMessage.Role.ASSISTANT, LlmMessage.Role.USER);
+                    LlmMessage.Role.ASSISTANT, LlmMessage.Role.SYSTEM, LlmMessage.Role.USER);
             assertThat(context.getMessages()).extracting(LlmMessage::content)
                 .doesNotContain("失败问题", "不完整回答")
+                .contains("当前系统时间：" + expectedRuntimeTime + "（系统时区："
+                    + ZoneId.systemDefault().getId() + "）。"
+                    + "仅用于理解相对时间表达，不代表用户已经提供的事实。")
                 .endsWith("当前问题");
         }).verifyComplete();
     }
@@ -84,7 +96,8 @@ class AgentExecutionContextBuilderTests {
         ToolCallComparisonKeyGenerator comparisonKeyGenerator = new ToolCallComparisonKeyGenerator(new ObjectMapper());
         AgentExecutionContextBuilder contextBuilder = new AgentExecutionContextBuilder(cacheService,
             queryService, summaryService, conversationProperties, toolCallProperties,
-            comparisonKeyGenerator, new ContextTokenEstimator());
+            comparisonKeyGenerator, new ContextTokenEstimator(), new ToolSummaryCodec(new ObjectMapper()),
+            Clock.systemUTC());
         TaskStartResult taskStartResult = taskStartResult();
         ConversationMessageEntity completedUser = databaseMessage(1, "USER", "历史问题", true, "COMPLETED");
         ConversationMessageEntity pendingAssistant = databaseMessage(2, "ASSISTANT",
@@ -123,7 +136,8 @@ class AgentExecutionContextBuilderTests {
         ToolCallProperties toolCallProperties = new ToolCallProperties();
         AgentExecutionContextBuilder contextBuilder = new AgentExecutionContextBuilder(cacheService, queryService,
             summaryService, conversationProperties, toolCallProperties,
-            new ToolCallComparisonKeyGenerator(new ObjectMapper()), new ContextTokenEstimator());
+            new ToolCallComparisonKeyGenerator(new ObjectMapper()), new ContextTokenEstimator(),
+            new ToolSummaryCodec(new ObjectMapper()), Clock.systemUTC());
         TaskStartResult taskStart = taskStartResult();
         taskStart.task().setProblemId("problem-current");
         when(cacheService.loadRecentMessagesReactive(any(UserRequestContext.class), eq("conversation")))

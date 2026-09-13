@@ -4,7 +4,7 @@ import com.aiagent.agent.task.enums.AgentEventSource;
 import com.aiagent.agent.task.enums.AgentEventTargetType;
 import com.aiagent.agent.task.enums.AgentEventType;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.Data;
 
 /**
@@ -26,9 +26,9 @@ public class AgentEventEntity {
     private int publishAttempts;
     private String publishExecutorId;
     private long publishVersion;
-    private LocalDateTime publishDeadlineAt;
-    private LocalDateTime nextPublishAt;
-    private LocalDateTime publishedAt;
+    private Instant publishDeadlineAt;
+    private Instant nextPublishAt;
+    private Instant publishedAt;
     private String lastPublishError;
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 }

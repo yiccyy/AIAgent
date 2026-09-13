@@ -1,6 +1,7 @@
 package com.aiagent.agent.conversation.repository;
 
 import com.aiagent.agent.conversation.entity.ConversationEntity;
+import com.aiagent.agent.conversation.entity.ConversationEventEntity;
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
 import com.aiagent.agent.conversation.entity.ConversationSummaryEntity;
 import com.aiagent.agent.problem.entity.EvidenceEntity;
@@ -12,7 +13,7 @@ import com.aiagent.agent.task.entity.AgentTaskEntity;
 import com.aiagent.agent.task.entity.AnswerClaimEntity;
 import com.aiagent.agent.task.entity.ToolExecutionEntity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
@@ -57,6 +58,20 @@ public interface ConversationMapper {
     ConversationEntity lockConversation(@Param("id") String id, @Param("tenantId") String tenantId,
         @Param("userId") String userId);
 
+    /** 锁定会话并分配事件序号，供任务内事件追加使用。 */
+    @Select("""
+        SELECT * FROM conversation WHERE id = #{conversationId} FOR UPDATE
+        """)
+    ConversationEntity lockConversationById(@Param("conversationId") String conversationId);
+
+    /** 更新下一条事件序号，必须在会话行锁范围内调用。 */
+    @Update("""
+        UPDATE conversation SET next_event_sequence = #{nextSequence}, updated_at = #{updatedAt}
+        WHERE id = #{conversationId}
+        """)
+    int updateNextEventSequence(@Param("conversationId") String conversationId,
+        @Param("nextSequence") long nextSequence, @Param("updatedAt") Instant updatedAt);
+
     /** 1、读取当前问题；2、限定租户和用户，避免跨问题访问。 */
     @Select("""
         SELECT * FROM problem
@@ -96,7 +111,7 @@ public interface ConversationMapper {
         WHERE id = #{id} AND version = #{version} AND status = 'WAITING_USER'
         """)
     int reopenProblem(@Param("id") String id, @Param("version") long version,
-        @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("updatedAt") Instant updatedAt);
 
     /** 1、暂停旧 Problem；2、按版本阻止并发请求覆盖问题关系。 */
     @Update("""
@@ -105,7 +120,7 @@ public interface ConversationMapper {
         WHERE id = #{id} AND version = #{version} AND status IN ('OPEN', 'WAITING_USER', 'RESOLVED')
         """)
     int pauseProblem(@Param("id") String id, @Param("version") long version,
-        @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("updatedAt") Instant updatedAt);
 
     /** 1、按更新时间倒序分页；2、按归档开关筛选用户可见会话。 */
     @Select("""
@@ -126,7 +141,7 @@ public interface ConversationMapper {
         """)
     int renameConversation(@Param("id") String id, @Param("tenantId") String tenantId,
         @Param("userId") String userId, @Param("title") String title,
-        @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("updatedAt") Instant updatedAt);
 
     /** 1、更新归档状态；2、禁止正在执行任务的会话切换生命周期。 */
     @Update("""
@@ -137,7 +152,7 @@ public interface ConversationMapper {
         """)
     int updateArchiveStatus(@Param("id") String id, @Param("tenantId") String tenantId,
         @Param("userId") String userId, @Param("status") String status,
-        @Param("archivedAt") LocalDateTime archivedAt, @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("archivedAt") Instant archivedAt, @Param("updatedAt") Instant updatedAt);
 
     /** 1、软删除会话；2、保留删除时间供三十天后清理。 */
     @Update("""
@@ -147,7 +162,7 @@ public interface ConversationMapper {
           AND status != 'DELETED' AND active_task_id IS NULL
         """)
     int softDeleteConversation(@Param("id") String id, @Param("tenantId") String tenantId,
-        @Param("userId") String userId, @Param("deletedAt") LocalDateTime deletedAt);
+        @Param("userId") String userId, @Param("deletedAt") Instant deletedAt);
 
     /** 1、恢复软删除会话；2、恢复后统一回到 ACTIVE。 */
     @Update("""
@@ -157,7 +172,7 @@ public interface ConversationMapper {
         WHERE id = #{id} AND tenant_id = #{tenantId} AND user_id = #{userId} AND status = 'DELETED'
         """)
     int restoreConversation(@Param("id") String id, @Param("tenantId") String tenantId,
-        @Param("userId") String userId, @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("userId") String userId, @Param("updatedAt") Instant updatedAt);
 
     /** 1、标记会话正在执行任务；2、同时推进消息序号并按首条问题补标题。 */
     @Update("""
@@ -169,7 +184,7 @@ public interface ConversationMapper {
         """)
     int activateTask(@Param("id") String id, @Param("taskId") String taskId,
         @Param("problemId") String problemId, @Param("firstTitle") String firstTitle,
-        @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("updatedAt") Instant updatedAt);
 
     /** 1、清除指定任务的执行中标记；2、防止旧任务清除新任务状态。 */
     @Update("""
@@ -178,7 +193,7 @@ public interface ConversationMapper {
         WHERE id = #{conversationId} AND active_task_id = #{taskId}
         """)
     int clearActiveTask(@Param("conversationId") String conversationId,
-        @Param("taskId") String taskId, @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("taskId") String taskId, @Param("updatedAt") Instant updatedAt);
 
     /** 1、按执行权完成任务；2、阻止失去执行权的旧实例写入任务终态。 */
     @Update("""
@@ -194,7 +209,7 @@ public interface ConversationMapper {
         @Param("modelRequestCount") int modelRequestCount, @Param("errorCode") String errorCode,
         @Param("errorMessage") String errorMessage, @Param("outcome") String outcome,
         @Param("stopReason") String stopReason, @Param("executorId") String executorId,
-        @Param("executionVersion") long executionVersion, @Param("completedAt") LocalDateTime completedAt);
+        @Param("executionVersion") long executionVersion, @Param("completedAt") Instant completedAt);
 
     /** 1、按任务结果推进 Problem；2、在同一事务中保存等待用户所需的版本信息。 */
     @Update("""
@@ -215,7 +230,7 @@ public interface ConversationMapper {
         @Param("waitingTaskId") String waitingTaskId, @Param("waitingProblemVersion") Long waitingProblemVersion,
         @Param("conclusion") String conclusion, @Param("confidence") String confidence,
         @Param("nextStep") String nextStep,
-        @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("updatedAt") Instant updatedAt);
 
     /** 1、写入会话消息；2、回填数据库自增消息 ID。 */
     @Insert("""
@@ -229,6 +244,37 @@ public interface ConversationMapper {
         """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insertMessage(ConversationMessageEntity message);
+
+    /** 写入一条可重放会话事件，并回填数据库事件主键。 */
+    @Insert("""
+        INSERT INTO conversation_event (
+            conversation_id, sequence_no, task_id, problem_id, event_type, role,
+            model_round, tool_batch_no, call_index, content, tool_call_id, tool_name,
+            tool_arguments_json, tool_execution_id, status, created_at
+        ) VALUES (
+            #{conversationId}, #{sequenceNo}, #{taskId}, #{problemId}, #{eventType}, #{role},
+            #{modelRound}, #{toolBatchNo}, #{callIndex}, #{content}, #{toolCallId}, #{toolName},
+            #{toolArgumentsJson}, #{toolExecutionId}, #{status}, #{createdAt}
+        )
+        """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insertConversationEvent(ConversationEventEntity event);
+
+    /** 按会话顺序读取事件，供缓存重建和模型上下文构建使用。 */
+    @Select("""
+        SELECT * FROM conversation_event
+        WHERE conversation_id = #{conversationId}
+        ORDER BY sequence_no ASC
+        """)
+    List<ConversationEventEntity> listConversationEvents(@Param("conversationId") String conversationId);
+
+    /** 按任务读取事件，任务终态后用于追加 Redis 热缓存。 */
+    @Select("""
+        SELECT * FROM conversation_event
+        WHERE task_id = #{taskId}
+        ORDER BY sequence_no ASC
+        """)
+    List<ConversationEventEntity> listTaskConversationEvents(@Param("taskId") String taskId);
 
     /** 1、读取最新完成的助手消息；2、作为新任务上一条消息的唯一合法值。 */
     @Select("""
@@ -287,7 +333,7 @@ public interface ConversationMapper {
     int completeAssistantMessage(@Param("id") Long id, @Param("taskId") String taskId,
         @Param("content") String content, @Param("status") String status,
         @Param("includedInContext") boolean includedInContext,
-        @Param("completedAt") LocalDateTime completedAt);
+        @Param("completedAt") Instant completedAt);
 
     /** 1、周期性保存流式部分回答；2、仅更新仍在运行的助手占位消息。 */
     @Update("""
@@ -305,7 +351,7 @@ public interface ConversationMapper {
         """)
     int updateUserMessageContextUsage(@Param("id") Long id, @Param("taskId") String taskId,
         @Param("includedInContext") boolean includedInContext,
-        @Param("completedAt") LocalDateTime completedAt);
+        @Param("completedAt") Instant completedAt);
 
     /** 1、写入任务记录；2、重复请求标识由数据库唯一索引保证。 */
     @Insert("""
@@ -382,8 +428,8 @@ public interface ConversationMapper {
         WHERE id = #{id} AND status = 'RUNNING'
         """)
     int refreshTaskHeartbeat(@Param("id") String id,
-        @Param("heartbeatDeadlineAt") LocalDateTime heartbeatDeadlineAt,
-        @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("heartbeatDeadlineAt") Instant heartbeatDeadlineAt,
+        @Param("updatedAt") Instant updatedAt);
 
     /** 1、只允许未被其他实例占用的任务取得执行权；2、原子刷新执行截止时间。 */
     @Update("""
@@ -394,7 +440,7 @@ public interface ConversationMapper {
           AND (current_executor_id IS NULL OR current_executor_id = #{executorId})
         """)
     int tryGetTaskExecutionPermission(@Param("id") String id, @Param("executorId") String executorId,
-        @Param("deadlineAt") LocalDateTime deadlineAt, @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("deadlineAt") Instant deadlineAt, @Param("updatedAt") Instant updatedAt);
 
     /** 1、校验执行实例和版本；2、只更新当前实例持有的任务心跳。 */
     @Update("""
@@ -404,8 +450,8 @@ public interface ConversationMapper {
           AND current_executor_id = #{executorId} AND execution_version = #{executionVersion}
         """)
     int refreshTaskExecution(@Param("id") String id, @Param("executorId") String executorId,
-        @Param("executionVersion") long executionVersion, @Param("deadlineAt") LocalDateTime deadlineAt,
-        @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("executionVersion") long executionVersion, @Param("deadlineAt") Instant deadlineAt,
+        @Param("updatedAt") Instant updatedAt);
 
     /** 1、记录跨实例取消请求；2、只有正在执行的任务接受取消。 */
     @Update("""
@@ -413,7 +459,7 @@ public interface ConversationMapper {
         WHERE id = #{id} AND tenant_id = #{tenantId} AND user_id = #{userId} AND status = 'RUNNING'
         """)
     int requestTaskCancellation(@Param("id") String id, @Param("tenantId") String tenantId,
-        @Param("userId") String userId, @Param("updatedAt") LocalDateTime updatedAt);
+        @Param("userId") String userId, @Param("updatedAt") Instant updatedAt);
 
     /** 1、读取任务取消标记；2、Redis 通知丢失时由执行实例查询 MySQL。 */
     @Select("""
@@ -432,7 +478,7 @@ public interface ConversationMapper {
     int completeTask(@Param("id") String id, @Param("status") String status,
         @Param("modelRequestCount") int modelRequestCount, @Param("errorCode") String errorCode,
         @Param("errorMessage") String errorMessage, @Param("outcome") String outcome,
-        @Param("stopReason") String stopReason, @Param("completedAt") LocalDateTime completedAt);
+        @Param("stopReason") String stopReason, @Param("completedAt") Instant completedAt);
 
     /** 1、查询心跳或执行租约超时任务；
      * 2、限制单批数量，避免数据库事务执行时间过长。 */
@@ -444,7 +490,7 @@ public interface ConversationMapper {
             OR (execution_deadline_at IS NOT NULL AND execution_deadline_at < #{now}))
         ORDER BY heartbeat_deadline_at ASC LIMIT #{limit}
         """)
-    List<AgentTaskEntity> listUnresponsiveTasks(@Param("now") LocalDateTime now, @Param("limit") int limit);
+    List<AgentTaskEntity> listUnresponsiveTasks(@Param("now") Instant now, @Param("limit") int limit);
 
     /** 1、写入工具执行生命周期记录；2、通过唯一键拒绝重复的工具调用记录。 */
     @Insert("""
@@ -472,13 +518,15 @@ public interface ConversationMapper {
         WHERE task_id = #{taskId} AND tool_call_id = #{toolCallId} AND status = 'PENDING'
         """)
     int markToolExecutionRunning(@Param("taskId") String taskId, @Param("toolCallId") String toolCallId,
-        @Param("startedAt") LocalDateTime startedAt);
+        @Param("startedAt") Instant startedAt);
 
     /** 1、保存标准工具结果；2、只结束尚未完成的生命周期记录。 */
     @Update("""
         UPDATE tool_execution
         SET result_sent_to_model = #{resultSentToModel}, status = #{status}, error_type = #{errorType},
             error_message = #{errorMessage}, attempts = #{attempts}, duration_ms = #{durationMs},
+            result_path = #{resultPath}, result_hash = #{resultHash}, result_size = #{resultSize},
+            result_expires_at = #{resultExpiresAt},
             requested_schema_hash = COALESCE(#{requestedSchemaHash}, requested_schema_hash),
             actual_schema_hash = #{actualSchemaHash},
             completed_at = #{completedAt}, updated_at = #{updatedAt}
@@ -503,7 +551,7 @@ public interface ConversationMapper {
         """)
     int completePendingToolExecutions(@Param("taskId") String taskId, @Param("status") String status,
         @Param("errorType") String errorType, @Param("errorMessage") String errorMessage,
-        @Param("completedAt") LocalDateTime completedAt);
+        @Param("completedAt") Instant completedAt);
 
     /** 1、查找任务遗留的 RUNNING 记录；2、无法确认远端是否执行后收敛为 UNKNOWN。 */
     @Update("""
@@ -514,7 +562,7 @@ public interface ConversationMapper {
         """)
     int completeRunningToolExecutions(@Param("taskId") String taskId, @Param("status") String status,
         @Param("errorType") String errorType, @Param("errorMessage") String errorMessage,
-        @Param("completedAt") LocalDateTime completedAt);
+        @Param("completedAt") Instant completedAt);
 
     /** 1、按任务读取工具执行记录；2、用于问题定位和集成测试。 */
     @Select("""
@@ -526,10 +574,10 @@ public interface ConversationMapper {
     @Insert("""
         INSERT INTO possible_reason (
             task_id, problem_id, reason, why_possible, support_conditions, exclude_conditions,
-            status, created_round
+            status, created_round, created_at, updated_at
         ) VALUES (
             #{taskId}, #{problemId}, #{reason}, #{whyPossible}, #{supportConditions}, #{excludeConditions},
-            #{status}, #{createdRound}
+            #{status}, #{createdRound}, #{createdAt}, #{updatedAt}
         )
         """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
@@ -562,7 +610,7 @@ public interface ConversationMapper {
     @Update("""
         UPDATE possible_reason
         SET status = #{status}, final_role = #{finalRole}, final_rank = #{finalRank},
-            version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
+            version = version + 1, updated_at = #{updatedAt}
         WHERE id = #{id} AND problem_id = #{problemId} AND version = #{version}
         """)
     int updatePossibleReasonStatus(PossibleReasonEntity reason);
@@ -571,10 +619,10 @@ public interface ConversationMapper {
     @Insert("""
         INSERT INTO evidence (
             task_id, problem_id, tool_execution_id, source_type, result_path, evidence_summary,
-            query_start_at, query_end_at, data_start_time, data_end_time, content_hash
+            query_start_at, query_end_at, data_start_time, data_end_time, content_hash, created_at
         ) VALUES (
             #{taskId}, #{problemId}, #{toolExecutionId}, #{sourceType}, #{resultPath}, #{evidenceSummary},
-            #{queryStartAt}, #{queryEndAt}, #{dataStartTime}, #{dataEndTime}, #{contentHash}
+            #{queryStartAt}, #{queryEndAt}, #{dataStartTime}, #{dataEndTime}, #{contentHash}, #{createdAt}
         )
         """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
@@ -634,7 +682,7 @@ public interface ConversationMapper {
         """)
     int insertAnswerClaimEvidence(@Param("taskId") String taskId, @Param("problemId") String problemId,
         @Param("claimId") Long claimId, @Param("evidenceId") Long evidenceId,
-        @Param("createdAt") LocalDateTime createdAt);
+        @Param("createdAt") Instant createdAt);
 
     /** 1、按任务读取回答断言；2、按原始顺序恢复最终回答的证据结构。 */
     @Select("""
@@ -657,15 +705,17 @@ public interface ConversationMapper {
     /** 1、写入当前假设与证据关系；2、重复判断时覆盖当前关系并递增版本。 */
     @Insert("""
         INSERT INTO reason_evidence_relation (
-            task_id, problem_id, reason_id, evidence_id, relation_type, relation_reason, model_round
+            task_id, problem_id, reason_id, evidence_id, relation_type, relation_reason, model_round,
+            created_at, updated_at
         ) VALUES (
-            #{taskId}, #{problemId}, #{reasonId}, #{evidenceId}, #{relationType}, #{relationReason}, #{modelRound}
+            #{taskId}, #{problemId}, #{reasonId}, #{evidenceId}, #{relationType}, #{relationReason},
+            #{modelRound}, #{createdAt}, #{updatedAt}
         ) ON DUPLICATE KEY UPDATE
             relation_type = VALUES(relation_type),
             relation_reason = VALUES(relation_reason),
             model_round = VALUES(model_round),
             version = version + 1,
-            updated_at = CURRENT_TIMESTAMP(6)
+            updated_at = VALUES(updated_at)
         """)
     int upsertReasonEvidenceRelation(ReasonEvidenceRelationEntity relation);
 
@@ -721,7 +771,7 @@ public interface ConversationMapper {
           AND (next_publish_at IS NULL OR next_publish_at <= #{now})
         ORDER BY id ASC LIMIT #{limit}
         """)
-    List<AgentEventEntity> listPendingTaskEvents(@Param("now") LocalDateTime now, @Param("limit") int limit);
+    List<AgentEventEntity> listPendingTaskEvents(@Param("now") Instant now, @Param("limit") int limit);
 
     /** 1、取得事件发布权；2、阻止多实例重复处理同一条事件。 */
     @Update("""
@@ -735,7 +785,7 @@ public interface ConversationMapper {
             OR (publish_status = 'PUBLISHING' AND publish_deadline_at < #{now}))
         """)
     int tryGetEventPublishPermission(@Param("id") Long id, @Param("executorId") String executorId,
-        @Param("deadlineAt") LocalDateTime deadlineAt, @Param("now") LocalDateTime now);
+        @Param("deadlineAt") Instant deadlineAt, @Param("now") Instant now);
 
     /** 1、记录 Redis Stream 发布成功；2、使用发布实例和版本阻止旧实例覆盖新状态。 */
     @Update("""
@@ -746,7 +796,7 @@ public interface ConversationMapper {
           AND publish_executor_id = #{executorId} AND publish_version = #{publishVersion}
         """)
     int markTaskEventPublished(@Param("id") Long id, @Param("executorId") String executorId,
-        @Param("publishVersion") long publishVersion, @Param("publishedAt") LocalDateTime publishedAt);
+        @Param("publishVersion") long publishVersion, @Param("publishedAt") Instant publishedAt);
 
     /** 1、记录发布异常；2、按退避时间安排自动重试。 */
     @Update("""
@@ -757,18 +807,19 @@ public interface ConversationMapper {
           AND publish_executor_id = #{executorId} AND publish_version = #{publishVersion}
         """)
     int markTaskEventPublishFailed(@Param("id") Long id, @Param("executorId") String executorId,
-        @Param("publishVersion") long publishVersion, @Param("nextPublishAt") LocalDateTime nextPublishAt,
+        @Param("publishVersion") long publishVersion, @Param("nextPublishAt") Instant nextPublishAt,
         @Param("error") String error);
 
     /** 1、保存任务级最终结论字段；2、只允许仍在执行的任务写入。 */
     @Update("""
         UPDATE agent_task
         SET confidence = #{confidence}, next_step = #{nextStep},
-            unconfirmed_items = #{unconfirmedItems}, updated_at = CURRENT_TIMESTAMP(6)
+            unconfirmed_items = #{unconfirmedItems}, updated_at = #{updatedAt}
         WHERE id = #{taskId} AND status = 'RUNNING'
         """)
     int updateTaskFinalResult(@Param("taskId") String taskId, @Param("confidence") String confidence,
-        @Param("nextStep") String nextStep, @Param("unconfirmedItems") String unconfirmedItems);
+        @Param("nextStep") String nextStep, @Param("unconfirmedItems") String unconfirmedItems,
+        @Param("updatedAt") Instant updatedAt);
 
     /** 1、确认任务仍在执行；2、确认存在主原因候选；3、作为最终回答的数据库门禁。 */
     @Select("""
@@ -782,15 +833,15 @@ public interface ConversationMapper {
         """)
     boolean hasAcceptedFinalReason(@Param("taskId") String taskId);
 
-    /** 1、保存 Agent 运行事件；2、事件时间由数据库生成且记录不可更新。 */
+    /** 1、保存 Agent 运行事件；2、事件时间由应用 UTC 时钟生成，避免依赖数据库会话时区。 */
     @Insert("""
         INSERT INTO agent_event (
             task_id, problem_id, event_sequence, event_type, target_type, target_id, event_source, event_data,
-            publish_status, publish_attempts, publish_version
+            publish_status, publish_attempts, publish_version, created_at
         ) VALUES (
             #{taskId}, #{problemId}, #{eventSequence}, #{eventType}, #{targetType}, #{targetId}, #{eventSource},
             #{eventData}, COALESCE(#{publishStatus}, 'PENDING'), COALESCE(#{publishAttempts}, 0),
-            COALESCE(#{publishVersion}, 0)
+            COALESCE(#{publishVersion}, 0), #{createdAt}
         )
         """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
@@ -799,9 +850,10 @@ public interface ConversationMapper {
     /** 1、写入摘要和最后一条已摘要消息序号；2、保留历史摘要供问题定位。 */
     @Insert("""
         INSERT INTO conversation_summary (
-            conversation_id, content, last_summarized_sequence, summarized_message_count, created_at
+            conversation_id, content, tool_summary, last_summarized_sequence, summarized_message_count, created_at
         ) VALUES (
-            #{conversationId}, #{content}, #{lastSummarizedSequence}, #{summarizedMessageCount}, #{createdAt}
+            #{conversationId}, #{content}, #{toolSummary}, #{lastSummarizedSequence},
+            #{summarizedMessageCount}, #{createdAt}
         )
         """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
@@ -815,12 +867,19 @@ public interface ConversationMapper {
         """)
     ConversationSummaryEntity findLatestSummary(@Param("conversationId") String conversationId);
 
+    /** 只更新工具摘要，保持原有文本摘要和摘要游标不变。 */
+    @Update("""
+        UPDATE conversation_summary SET tool_summary = #{toolSummary}
+        WHERE id = #{id}
+        """)
+    int updateToolSummary(@Param("id") Long id, @Param("toolSummary") String toolSummary);
+
     /** 1、删除超过保留期的软删除会话；2、由数据库级联清理关联数据。 */
     @Delete("""
         DELETE FROM conversation
         WHERE status = 'DELETED' AND deleted_at < #{deleteBefore}
         LIMIT #{limit}
         """)
-    int deleteConversationsPastRetention(@Param("deleteBefore") LocalDateTime deleteBefore,
+    int deleteConversationsPastRetention(@Param("deleteBefore") Instant deleteBefore,
         @Param("limit") int limit);
 }

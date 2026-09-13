@@ -2,6 +2,7 @@ package com.aiagent.agent.tool.mcp.service;
 
 import com.aiagent.agent.config.properties.AppProperties.McpToolRegistryProperties;
 import com.aiagent.agent.tool.mcp.model.McpToolRegistrySnapshot;
+import com.aiagent.agent.observability.HarnessLog;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -11,13 +12,11 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.mcp.McpToolsChangedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /** 负责定时刷新 MCP 工具列表，刷新失败时保留最近一次成功快照。 */
-@Slf4j
 @RequiredArgsConstructor
 @Component
 public class McpToolRegistryRefreshService {
@@ -57,11 +56,13 @@ public class McpToolRegistryRefreshService {
         }
         try {
             McpToolRegistrySnapshot snapshot = mcpToolService.refreshToolSnapshot();
-            log.info("MCP 工具注册表刷新成功，trigger={}，toolCount={}，refreshedAt={}", trigger,
-                snapshot.getTools().size(), snapshot.getRefreshedAt());
+            HarnessLog.event("MCP_TOOL_REGISTRY_REFRESHED", null).field("trigger", trigger)
+                .field("toolCount", snapshot.getTools().size())
+                .field("refreshedAt", snapshot.getRefreshedAt().toString())
+                .info();
         } catch (RuntimeException exception) {
-            log.warn("MCP 工具注册表后台刷新失败，将继续使用旧快照，trigger={}",
-                trigger, exception);
+            HarnessLog.event("MCP_TOOL_REGISTRY_REFRESH_FAILED", null).field("trigger", trigger)
+                .field("exceptionType", exception.getClass().getSimpleName()).warn();
         }
     }
 

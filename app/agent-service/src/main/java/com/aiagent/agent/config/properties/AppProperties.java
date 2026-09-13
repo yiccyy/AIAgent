@@ -66,6 +66,10 @@ public class AppProperties {
     @Valid
     private AgentPromptProperties prompt = new AgentPromptProperties();
 
+    /** 本地端到端评测追踪配置，默认关闭以避免暴露原始工具结果。 */
+    @Valid
+    private EvaluationProperties evaluation = new EvaluationProperties();
+
     /** MyBatis 数据库操作线程池的基础设施配置，修改后需要重启服务生效。 */
     @Getter
     @Setter
@@ -391,7 +395,12 @@ public class AppProperties {
         @Min(1024)
         @Max(262144)
         /** 允许回填给模型的单个工具结果最大字符数。 */
-        private int maxResultCharacters = 32768;
+        private int maxResultCharacters = 4096;
+
+        @Min(1024)
+        @Max(32768)
+        /** 单轮模型请求中所有工具结果合计允许使用的估算 Token 数。 */
+        private int maxToolResultTokensPerRequest = 8192;
 
         @Min(128)
         @Max(8192)
@@ -518,6 +527,15 @@ public class AppProperties {
 
         @NotBlank
         private String localUserId = "local-user";
+    }
+
+    /** 本地评测追踪接口配置，只允许在明确的评测环境打开。 */
+    @Getter
+    @Setter
+    public static class EvaluationProperties {
+
+        /** 是否开放内部评测追踪接口，默认关闭。 */
+        private boolean enabled;
     }
 
     /** Agent 提示词配置，提示词与普通业务参数分离以支持独立灰度、回滚和热更新。 */

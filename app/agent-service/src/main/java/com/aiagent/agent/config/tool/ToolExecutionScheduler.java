@@ -1,6 +1,7 @@
 package com.aiagent.agent.config.tool;
 
 import com.aiagent.agent.config.properties.AppProperties.ToolExecutionProperties;
+import com.aiagent.agent.observability.HarnessLog;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -81,6 +82,9 @@ public class ToolExecutionScheduler implements AutoCloseable {
             queueWaitTimer.record(queueWaitNanos, TimeUnit.NANOSECONDS);
             if (queueWaitNanos > maxQueueWait.toNanos()) {
                 queueExpiredCounter.increment();
+                HarnessLog.event("THREAD_POOL_QUEUE_EXPIRED", null).field("poolName", "tool-" + poolName)
+                    .field("queueWaitMs", TimeUnit.NANOSECONDS.toMillis(queueWaitNanos))
+                    .field("maxQueueWaitMs", maxQueueWait.toMillis()).warn();
                 throw new ToolExecutionQueueTimeoutException();
             }
             return task.call();
@@ -130,6 +134,10 @@ public class ToolExecutionScheduler implements AutoCloseable {
         return new ThreadPoolExecutor(properties.getWorkerCount(), properties.getWorkerCount(), 0,
             TimeUnit.MILLISECONDS, workQueue, createThreadFactory(), (task, currentExecutor) -> {
                 rejectedCounter.increment();
+                HarnessLog.event("THREAD_POOL_REJECTED", null).field("poolName", "tool-" + poolName)
+                    .field("activeCount", currentExecutor.getActiveCount())
+                    .field("queueSize", currentExecutor.getQueue().size())
+                    .field("maxThreads", currentExecutor.getMaximumPoolSize()).warn();
                 abortPolicy.rejectedExecution(task, currentExecutor);
             });
     }

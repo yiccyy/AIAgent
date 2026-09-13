@@ -2,7 +2,7 @@ package com.aiagent.agent.problem.entity;
 
 import com.aiagent.agent.problem.enums.EvidenceRelationType;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.Data;
 
 /**
@@ -20,6 +20,6 @@ public class ReasonEvidenceRelationEntity {
     private String relationReason;
     private int modelRound;
     private int version;
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+    private Instant createdAt;
+    private Instant updatedAt;
 }

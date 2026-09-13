@@ -1,17 +1,20 @@
 package com.aiagent.agent.task.service;
 
+import com.aiagent.agent.common.exception.AgentErrorCode;
 import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.common.user.UserRequestContext;
 import com.aiagent.agent.context.AgentExecutionContextBuilder;
-import com.aiagent.agent.conversation.cache.ConversationCacheMessage;
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
 import com.aiagent.agent.conversation.entity.ConversationSummaryEntity;
-import com.aiagent.agent.conversation.enums.MessageStatus;
+import com.aiagent.agent.conversation.service.ConversationEventAppendService;
 import com.aiagent.agent.conversation.service.ConversationCacheService;
 import com.aiagent.agent.conversation.service.ConversationQueryService;
 import com.aiagent.agent.conversation.service.ConversationSummaryService;
+import com.aiagent.agent.conversation.service.ConversationToolSummaryService;
 import com.aiagent.agent.core.AgentLoopService;
 import com.aiagent.agent.model.AgentExecutionContext;
+import com.aiagent.agent.observability.HarnessLog;
+import com.aiagent.agent.observability.HarnessObserved;
 import com.aiagent.agent.task.entity.AgentTaskEntity;
 import com.aiagent.agent.task.enums.TaskStatus;
 import com.aiagent.agent.task.event.AgentTaskEvent;
@@ -20,10 +23,8 @@ import com.aiagent.agent.task.event.TaskEventService;
 import com.aiagent.agent.task.model.TaskResult;
 import com.aiagent.agent.task.model.TaskStartResult;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
-import com.aiagent.agent.tool.service.ToolResultFormatter;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -60,10 +61,12 @@ public class AgentTaskRunner {
     private final TaskCancellationService taskCancellationService;
     private final TaskEventService taskEventService;
     private final ConversationCacheService conversationCacheService;
+    private final ConversationEventAppendService conversationEventAppendService;
     private final ConversationSummaryService summaryService;
+    private final ConversationToolSummaryService toolSummaryService;
     private final AgentLoopService agentLoopService;
-    private final ToolResultFormatter toolResultFormatter;
     private final TaskHeartbeatService taskHeartbeatService;
+    private final TaskFailureAnswerService taskFailureAnswerService;
 
     /**
      * 执行一项任务，是任务执行线程的主入口。
@@ -72,20 +75,27 @@ public class AgentTaskRunner {
      * 4、逐条保存和发布事件；5、保存任务终态、会话缓存并释放会话锁。</p>
      * <p>模型和工具调用发生在各自专用线程池，数据库事务只包围本地数据库写入。</p>
      */
-    public void runTask(UserRequestContext userContext, TaskStartResult taskStartResult,
-        String lockToken) {
+    @HarnessObserved(event = "TASK_RUN")
+    public void runTask(UserRequestContext userContext, TaskStartResult taskStartResult, String lockToken) {
         TaskExecutionState state = new TaskExecutionState();
         try {
             if (!taskPersistenceService.tryGetTaskExecutionPermission(taskStartResult.task().getId(), EXECUTOR_ID)) {
                 throw AgentException.conflict("任务执行权已被其他实例占用");
             }
             taskStartResult.task().setCurrentExecutorId(EXECUTOR_ID);
+            HarnessLog.event("TASK_STARTED", taskStartResult.task().getId())
+                .field("conversationId", taskStartResult.task().getConversationId())
+                .field("executorId", EXECUTOR_ID)
+                .field("executionVersion", taskStartResult.task().getExecutionVersion()).info();
             state.heartbeatHandle = taskHeartbeatService.start(userContext, taskStartResult.task().getId(),
                 taskStartResult.task().getConversationId(), lockToken, EXECUTOR_ID,
                 taskStartResult.task().getExecutionVersion());
+            appendInitialUserEventToCache(userContext, taskStartResult);
             AgentExecutionContext context = contextBuilder.buildContext(userContext, taskStartResult);
             state.context = context;
-            agentLoopService.runMainLoop(context,
+            HarnessLog.event("CONTEXT_READY", context.getTaskId())
+                .field("messageCount", context.getMessages().size()).field("mode", context.getMode()).info();
+            agentLoopService.runMainLoop(context, userContext,
                 event -> saveAndPublishEvent(userContext, taskStartResult, state, event),
                 () -> shouldStopTask(taskStartResult.task().getId(), state));
             publishStoppedEventIfNeeded(userContext, taskStartResult, state);
@@ -121,8 +131,34 @@ public class AgentTaskRunner {
         }
         state.resultSaved.set(true);
         state.summaryRefreshNeeded = true;
-        updateConversationCache(userContext, taskStartResult, taskResult);
+        appendTerminalEventsToCache(userContext, taskStartResult);
         taskEventService.appendTerminalEvent(taskStartResult.task().getId(), event);
+    }
+
+    /** 任务进入模型循环前追加用户事件缓存，避免 Redis 缺少本轮用户消息。 */
+    private void appendInitialUserEventToCache(UserRequestContext userContext, TaskStartResult taskStartResult) {
+        try {
+            conversationEventAppendService.appendEventsToCache(userContext, taskStartResult.task().getConversationId(),
+                conversationQueryService.listTaskEvents(taskStartResult.task().getId()),
+                taskStartResult.task().getId());
+        } catch (Throwable exception) {
+            log.warn("追加用户会话事件 Redis 缓存失败，taskId={}",
+                taskStartResult.task().getId(), exception);
+        }
+    }
+
+    /** 只补偿终态事务中新产生的事件，正常事件已经由事件处理器即时写入缓存。 */
+    private void appendTerminalEventsToCache(UserRequestContext userContext,
+        TaskStartResult taskStartResult) {
+        try {
+            conversationEventAppendService.appendEventsToCache(userContext,
+                taskStartResult.task().getConversationId(),
+                conversationQueryService.listTaskEvents(taskStartResult.task().getId()),
+                taskStartResult.task().getId());
+        } catch (Throwable exception) {
+            log.warn("补偿终态会话事件 Redis 缓存失败，taskId={}",
+                taskStartResult.task().getId(), exception);
+        }
     }
 
     /** 只在模型轮次之间检查取消和租约失效，避免在事务或外部工具调用中强行中断。 */
@@ -161,7 +197,9 @@ public class AgentTaskRunner {
             return;
         }
         log.error("任务执行发生未处理异常，taskId={}", taskStartResult.task().getId(), exception);
-        AgentTaskEvent failed = buildFailureEvent(taskStartResult.task().getId(), exception);
+        HarnessLog.event("TASK_EXECUTION_FAILED", taskStartResult.task().getId())
+            .field("exceptionType", exception.getClass().getSimpleName()).error();
+        AgentTaskEvent failed = buildFailureEvent(taskStartResult.task().getId(), exception, state.context);
         try {
             if (state.context == null) {
                 boolean saved = taskPersistenceService.finishTask(taskStartResult, buildTaskResult(state, failed));
@@ -176,12 +214,19 @@ public class AgentTaskRunner {
             }
         } catch (Throwable persistException) {
             log.error("任务失败结果保存异常，taskId={}", taskStartResult.task().getId(), persistException);
+            HarnessLog.event("TASK_RESULT_SAVE_FAILED", taskStartResult.task().getId())
+                .field("exceptionType", persistException.getClass().getSimpleName()).error();
         }
     }
 
     /** 将已知依赖异常保留给客户端，未知异常统一隐藏底层细节。 */
-    private AgentTaskEvent buildFailureEvent(String taskId, Throwable exception) {
+    private AgentTaskEvent buildFailureEvent(String taskId, Throwable exception, AgentExecutionContext context) {
         if (exception instanceof AgentException agentException) {
+            if (agentException.getErrorCode() == AgentErrorCode.MODEL_PROTOCOL_FAILURE) {
+                String answer = taskFailureAnswerService.renderModelProtocolFailure(context);
+                return AgentTaskEvent.taskFailed(taskId, agentException.getErrorCode().getCode(),
+                    agentException.getMessage(), answer, context.getRequestElapsedMillis());
+            }
             return AgentTaskEvent.taskFailed(taskId, agentException.getErrorCode().name(), agentException.getMessage());
         }
         return AgentTaskEvent.taskFailed(taskId, "AGENT_INTERNAL_ERROR", "Agent 任务执行失败");
@@ -196,45 +241,32 @@ public class AgentTaskRunner {
             state.context.getExecutionVersion());
     }
 
-    /** 更新会话缓存；缓存故障只记录日志，不影响已经提交的任务结果。 */
-    private void updateConversationCache(UserRequestContext userContext, TaskStartResult taskStartResult,
-        TaskResult taskResult) {
-        try {
-            boolean succeeded = TaskStatus.COMPLETED.name().equals(taskResult.status());
-            List<ConversationCacheMessage> messages = new ArrayList<>();
-            messages.add(toCacheMessage(taskStartResult.systemMessage(), MessageStatus.COMPLETED.name(),
-                false, taskStartResult.systemMessage().getContent()));
-            messages.add(toCacheMessage(taskStartResult.userMessage(), MessageStatus.COMPLETED.name(),
-                succeeded, taskStartResult.userMessage().getContent()));
-            taskResult.toolExecutions().forEach(tool -> messages.add(toolCacheMessage(taskStartResult, tool)));
-            messages.add(toCacheMessage(taskStartResult.assistantMessage(), toMessageStatus(taskResult.status()),
-                succeeded, taskResult.assistantContent()));
-            conversationCacheService.appendMessages(userContext,
-                taskStartResult.task().getConversationId(), messages);
-        } catch (Throwable exception) {
-            log.warn("更新会话缓存失败，taskId={}", taskStartResult.task().getId(), exception);
-        }
-    }
-
     /** 任务终态和会话锁都处理完成后再刷新摘要，避免摘要模型调用延长会话锁占用。 */
     private void refreshSummaryAfterTask(UserRequestContext userContext, TaskStartResult taskStartResult,
         TaskExecutionState state) {
-        if (!state.summaryRefreshNeeded) {
+        if (!state.summaryRefreshNeeded
+            && (state.context == null || !state.context.isToolSummaryRefreshNeeded())) {
             return;
         }
-        refreshSummary(userContext, taskStartResult.task().getConversationId());
+        refreshSummary(userContext, taskStartResult.task().getConversationId(), state);
     }
 
-    /** 刷新会话摘要；摘要失败只记录日志，不影响已经提交的任务结果。 */
-    private void refreshSummary(UserRequestContext userContext, String conversationId) {
+    /** 刷新文本摘要和工具摘要；摘要失败只记录日志，不影响已经提交的任务结果。 */
+    private void refreshSummary(UserRequestContext userContext, String conversationId, TaskExecutionState state) {
         try {
-            List<ConversationMessageEntity> messages = conversationQueryService.listAllMessages(conversationId);
             ConversationSummaryEntity previous = conversationQueryService.findLatestSummary(conversationId)
                 .orElse(null);
-            summaryService.refreshSummaryIfNeeded(conversationId, messages, previous);
+            if (state.summaryRefreshNeeded) {
+                List<ConversationMessageEntity> messages = conversationQueryService.listAllMessages(conversationId);
+                summaryService.refreshSummaryIfNeeded(conversationId, messages, previous);
+            }
+            if (state.context != null && state.context.isToolSummaryRefreshNeeded()) {
+                toolSummaryService.refreshAfterCompression(userContext, conversationId,
+                    state.context.getToolSummary());
+            }
             conversationQueryService.findLatestSummary(conversationId).ifPresent(summary ->
                 conversationCacheService.updateSummary(userContext, conversationId, summary.getContent(),
-                    summary.getLastSummarizedSequence()));
+                    summary.getToolSummary(), summary.getLastSummarizedSequence()));
         } catch (Throwable exception) {
             log.warn("会话摘要刷新失败，conversationId={}", conversationId, exception);
         }
@@ -284,25 +316,7 @@ public class AgentTaskRunner {
             : interrupted ? "INSTANCE_INTERRUPTED" : null;
         return new TaskResult(status, answer, modelRequestCount, event.getErrorCode(),
             event.getErrorMessage(), outcome, event.getWaitingData(), stopReason, tools,
-            event.getAnswerClaims());
-    }
-
-    /** 把数据库消息转换为 Redis 会话缓存模型。 */
-    private ConversationCacheMessage toCacheMessage(ConversationMessageEntity message, String status,
-        boolean includedInContext, String content) {
-        return new ConversationCacheMessage(message.getId(), message.getSequenceNo(), message.getTaskId(),
-            message.getProblemId(), message.getPreviousMessageId(), message.getRole(), status, content,
-            includedInContext);
-    }
-
-    /** 保存工具调用审计摘要，避免工具回填消息重复进入普通会话历史。 */
-    private ConversationCacheMessage toolCacheMessage(TaskStartResult taskStartResult,
-        ToolExecutionResult tool) {
-        String status = tool.isSuccess() ? MessageStatus.COMPLETED.name() : MessageStatus.FAILED.name();
-        return new ConversationCacheMessage(null, taskStartResult.assistantMessage().getSequenceNo(),
-            taskStartResult.task().getId(), taskStartResult.task().getProblemId(),
-            taskStartResult.userMessage().getId(), "TOOL", status,
-            toolResultFormatter.formatForModel(tool), false);
+            Boolean.TRUE.equals(event.getChatResponse()));
     }
 
     /** 计算历史任务的服务端耗时，供事件缓存清理后的恢复场景展示。 */
@@ -317,17 +331,6 @@ public class AgentTaskRunner {
     private boolean isTaskFinished(AgentTaskEvent event) {
         return event.getType() == AgentTaskEventType.TASK_COMPLETED
             || event.getType() == AgentTaskEventType.TASK_FAILED;
-    }
-
-    /** 将任务状态映射为会话消息状态，确保完成、失败和取消可以区分。 */
-    private String toMessageStatus(String taskStatus) {
-        return switch (TaskStatus.valueOf(taskStatus)) {
-            case COMPLETED -> MessageStatus.COMPLETED.name();
-            case CANCELLED -> MessageStatus.CANCELLED.name();
-            case FAILED -> MessageStatus.FAILED.name();
-            case INTERRUPTED -> MessageStatus.FAILED.name();
-            case RUNNING -> MessageStatus.PENDING.name();
-        };
     }
 
     /** 单次任务执行的可变状态只在对应串行执行线程中访问。 */

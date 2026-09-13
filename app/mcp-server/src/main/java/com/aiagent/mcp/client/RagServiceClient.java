@@ -14,7 +14,7 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 
 /**
- * RAG 服务内部客户端，只负责传输协议和超时控制，不实现检索逻辑。
+ * RAG 服务内部客户端，统一通过 rag-service 访问知识库检索链路。
  */
 @Component
 public class RagServiceClient {
@@ -26,9 +26,12 @@ public class RagServiceClient {
     private final RestClient restClient;
     /** 单次 RAG RPC 最大等待时间，超时后由上层映射为 UNKNOWN。 */
     private final Duration requestTimeout;
+    /** 知识答疑使用的服务端知识库标识，不通过 MCP 工具参数暴露给模型。 */
+    private final String knowledgeBaseId;
 
     public RagServiceClient(RagClientProperties properties) {
         this.requestTimeout = properties.getRequestTimeout();
+        this.knowledgeBaseId = properties.getKnowledgeBaseId();
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(requestTimeout);
         requestFactory.setReadTimeout(requestTimeout);
@@ -36,8 +39,10 @@ public class RagServiceClient {
             .requestFactory(requestFactory).build();
     }
 
-    /** 调用 rag-service 完成知识检索，并把下游结果转换为 MCP 工具可使用的 JSON。 */
-    public JsonNode search(String query, String knowledgeBaseId, Integer topK) {
+    /** 调用真实 rag-service 完成知识检索，并把下游结果转换为 MCP 工具可使用的 JSON。
+     * 执行步骤：1、注入服务端配置的知识库标识；2、调用真实 RAG 检索接口；3、返回结构化结果。
+     * 知识库查询统一使用 ES 索引中的 Chunk，避免不同知识库能力出现链路不一致。 */
+    public JsonNode search(String query, Integer topK) {
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("query", query);
         request.put("knowledgeBaseId", knowledgeBaseId);
@@ -57,7 +62,7 @@ public class RagServiceClient {
         return response;
     }
 
-    /** 调用入口服务专用检索，知识库选择和 appId 解析由 RAG 服务负责。 */
+    /** 调用入口服务专用检索，由 RAG 服务完成知识库检索、排序和候选组装。 */
     public JsonNode findServiceEntry(String problemDescription, List<String> clues) {
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("problemDescription", problemDescription);

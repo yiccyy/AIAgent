@@ -69,8 +69,8 @@ public class AgentControlToolProvider {
                 case UPDATE_POSSIBLE_REASON_STATUS ->
                     evidenceLoopService.updatePossibleReasonStatusReactive(taskId, executorId, executionVersion,
                         modelRound, arguments);
-                case RECORD_FINAL_REASON -> evidenceLoopService.recordFinalReasonReactive(taskId, executorId,
-                    executionVersion, arguments);
+                case RECORD_FINAL_REASON -> recordFinalReasonReactive(taskId, executorId, executionVersion,
+                    arguments);
                 case SUBMIT_TASK_OUTCOME -> Mono.just(submitTaskOutcome(arguments));
                 default -> Mono.error(new IllegalArgumentException("未知内部工具"));
             })
@@ -90,8 +90,7 @@ public class AgentControlToolProvider {
                     executionVersion, modelRound, arguments);
                 case UPDATE_POSSIBLE_REASON_STATUS -> evidenceLoopService.updatePossibleReasonStatus(taskId,
                     executorId, executionVersion, modelRound, arguments);
-                case RECORD_FINAL_REASON -> evidenceLoopService.recordFinalReason(taskId, executorId,
-                    executionVersion, arguments);
+                case RECORD_FINAL_REASON -> recordFinalReason(taskId, executorId, executionVersion, arguments);
                 case SUBMIT_TASK_OUTCOME -> submitTaskOutcome(arguments);
                 default -> throw new IllegalArgumentException("未知内部工具");
             };
@@ -136,10 +135,46 @@ public class AgentControlToolProvider {
         result.put("description", "任务结果已接受");
         result.put("outcome", outcome.name());
         result.put("reason", reason);
+        putOptionalAnswer(result, arguments);
         if (outcome == TaskOutcome.NEED_USER_CONFIRMATION) {
             String question = requiredText(arguments, "question");
             result.put("question", question);
             result.set("waitingData", buildWaitingData(arguments, question));
+        }
+        return result;
+    }
+
+    /**
+     * 将最终回答随结束工具结果返回，使模型可在一次调用中同时完成结构化收敛。
+     * 工具结果同时携带文本回答，业务校验仍由 EvidenceLoopService 负责。
+     */
+    private JsonNode recordFinalReason(String taskId, String executorId, long executionVersion,
+        JsonNode arguments) {
+        String answer = optionalText(arguments, "answer");
+        ObjectNode result = evidenceLoopService.recordFinalReason(taskId, executorId, executionVersion, arguments);
+        return putOptionalAnswer(result, answer);
+    }
+
+    /**
+     * 响应式结束工具先校验回答再访问数据库，避免无效参数产生副作用。
+     * 这样同步和响应式入口的参数行为保持一致。
+     */
+    private Mono<JsonNode> recordFinalReasonReactive(String taskId, String executorId, long executionVersion,
+        JsonNode arguments) {
+        String answer = optionalText(arguments, "answer");
+        return evidenceLoopService.recordFinalReasonReactive(taskId, executorId, executionVersion, arguments)
+            .map(result -> putOptionalAnswer(result, answer));
+    }
+
+    /** 只复制非空回答，兼容未升级的旧模型调用并保留原来的两阶段收敛回退。 */
+    private ObjectNode putOptionalAnswer(ObjectNode result, JsonNode arguments) {
+        return putOptionalAnswer(result, optionalText(arguments, "answer"));
+    }
+
+    /** 将已校验的自然语言回答写入结构化工具结果，供 Harness 收口任务。 */
+    private ObjectNode putOptionalAnswer(ObjectNode result, String answer) {
+        if (answer != null) {
+            result.put("answer", answer);
         }
         return result;
     }
@@ -157,6 +192,18 @@ public class AgentControlToolProvider {
     private String requiredText(JsonNode arguments, String name) {
         JsonNode value = arguments == null ? null : arguments.get(name);
         if (value == null || !value.isTextual() || value.asText().isBlank()) {
+            throw new IllegalArgumentException("缺少合法文本字段: " + name);
+        }
+        return value.asText().trim();
+    }
+
+    /** 读取可选自然语言字段；字段存在但类型错误时拒绝，避免静默丢失最终回答。 */
+    private String optionalText(JsonNode arguments, String name) {
+        JsonNode value = arguments == null ? null : arguments.get(name);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isTextual() || value.asText().isBlank()) {
             throw new IllegalArgumentException("缺少合法文本字段: " + name);
         }
         return value.asText().trim();
@@ -210,16 +257,17 @@ public class AgentControlToolProvider {
             "mainReasonId":{"type":"integer"},"relatedReasonIds":{"type":"array","items":{"type":"integer"}},
             "evidenceIds":{"type":"array","items":{"type":"integer"}},
             "confidence":{"type":"string","enum":["CONFIRMED","HIGH_CONFIDENCE","POSSIBLE","UNKNOWN"]},
-            "unconfirmedItems":{"type":"array","items":{"type":"string"}},"nextStep":{"type":"string"}}}
+            "unconfirmedItems":{"type":"array","items":{"type":"string"}},"nextStep":{"type":"string"},
+            "answer":{"type":"string"}}}
             """.replaceAll("\\s+", "");
     }
 
     private String taskOutcomeSchema() {
         return """
             {"type":"object","required":["outcome","reason"],"properties":{
-            "outcome":{"type":"string","enum":["CONTINUE","NEED_USER_CONFIRMATION","NO_CONCLUSION"]},
+            "outcome":{"type":"string","enum":["CONTINUE","NEED_USER_CONFIRMATION","UNABLE_TO_CONFIRM"]},
             "reason":{"type":"string"},"question":{"type":"string"},
-            "waitingData":{"type":"object","additionalProperties":true}}}
+            "waitingData":{"type":"object","additionalProperties":true},"answer":{"type":"string"}}}
             """.replaceAll("\\s+", "");
     }
 }

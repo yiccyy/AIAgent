@@ -1,7 +1,7 @@
 package com.aiagent.agent.task.event;
 
 import com.aiagent.agent.task.enums.TaskOutcome;
-import com.aiagent.agent.task.model.AnswerClaim;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import lombok.AllArgsConstructor;
@@ -14,6 +14,7 @@ import lombok.Getter;
 @Getter
 @Builder
 @AllArgsConstructor
+@JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class AgentTaskEvent {
 
@@ -41,10 +42,10 @@ public class AgentTaskEvent {
     private final Boolean success;
     private final Integer modelRequestCount;
     private final List<ToolExecutionResponse> toolExecutions;
-    /** 最终回答中经过 Harness 校验的断言和证据引用。 */
-    private final List<AnswerClaim> answerClaims;
     /** 当前任务经过 Harness 接受的业务结果。 */
     private final TaskOutcome outcome;
+    /** 是否为普通交流响应；普通交流不需要问题证据闭环。 */
+    private final Boolean chatResponse;
     /** 等待用户确认时需要保存的结构化数据。 */
     private final String waitingData;
     /** 任务从创建到终态的实际耗时，单位为毫秒。 */
@@ -135,18 +136,17 @@ public class AgentTaskEvent {
     /** 创建带业务结果的任务完成事件，保证任务收尾不再猜测默认结果。 */
     public static AgentTaskEvent taskCompleted(String taskId, String answer, int modelRequestCount,
         List<ToolExecutionResponse> toolExecutions, Long elapsedMillis, TaskOutcome outcome, String waitingData) {
-        return taskCompleted(taskId, answer, modelRequestCount, toolExecutions, elapsedMillis, outcome, waitingData,
-            List.of());
-    }
-
-    /** 创建带结构化证据引用的任务完成事件，供实时展示和断线恢复使用。 */
-    public static AgentTaskEvent taskCompleted(String taskId, String answer, int modelRequestCount,
-        List<ToolExecutionResponse> toolExecutions, Long elapsedMillis, TaskOutcome outcome, String waitingData,
-        List<AnswerClaim> answerClaims) {
         return AgentTaskEvent.builder().type(AgentTaskEventType.TASK_COMPLETED).taskId(taskId).answer(answer)
             .modelRequestCount(modelRequestCount).toolExecutions(List.copyOf(toolExecutions))
-            .elapsedMillis(elapsedMillis).outcome(outcome).waitingData(waitingData)
-            .answerClaims(answerClaims == null ? List.of() : List.copyOf(answerClaims)).build();
+            .elapsedMillis(elapsedMillis).outcome(outcome).waitingData(waitingData).build();
+    }
+
+    /** 创建普通交流完成事件，使用 CONTINUE 保持当前 Problem 可继续排查。 */
+    public static AgentTaskEvent chatCompleted(String taskId, String answer, int modelRequestCount,
+        Long elapsedMillis) {
+        return AgentTaskEvent.builder().type(AgentTaskEventType.TASK_COMPLETED).taskId(taskId).answer(answer)
+            .modelRequestCount(modelRequestCount).toolExecutions(List.of()).elapsedMillis(elapsedMillis)
+            .outcome(TaskOutcome.CONTINUE).chatResponse(true).build();
     }
 
     /** 创建不泄露内部细节的任务失败事件，供客户端结束当前任务。 */
@@ -161,9 +161,17 @@ public class AgentTaskEvent {
             .errorMessage(errorMessage).elapsedMillis(elapsedMillis).build();
     }
 
+    /** 创建带失败回答的终态事件，支持实时展示和断线恢复后保持内容一致。 */
+    public static AgentTaskEvent taskFailed(String taskId, String errorCode, String errorMessage,
+        String answer, Long elapsedMillis) {
+        return AgentTaskEvent.builder().type(AgentTaskEventType.TASK_FAILED).taskId(taskId).errorCode(errorCode)
+            .errorMessage(errorMessage).answer(answer).elapsedMillis(elapsedMillis).build();
+    }
+
     /** 创建工具事件公共字段，避免工具开始和完成事件重复组装相同关联信息。 */
     private static AgentTaskEventBuilder toolEventBuilder(AgentTaskEventType type, String taskId,
         String toolCallId, String toolName) {
-        return AgentTaskEvent.builder().type(type).taskId(taskId).toolCallId(toolCallId).toolName(null);
+        // 评测和前端都需要知道实际工具名；参数和结果仍由其他层负责脱敏。
+        return AgentTaskEvent.builder().type(type).taskId(taskId).toolCallId(toolCallId).toolName(toolName);
     }
 }

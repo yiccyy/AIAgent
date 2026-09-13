@@ -1,5 +1,6 @@
 package com.aiagent.agent.task.entity;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import lombok.Data;
 
@@ -38,11 +39,11 @@ public class AgentTaskEntity {
     private LocalDateTime queryEndAt;
     private String currentExecutorId;
     private long executionVersion;
-    private LocalDateTime executionDeadlineAt;
+    private Instant executionDeadlineAt;
     private String stopReason;
     private long nextEventSequence;
-    private LocalDateTime heartbeatDeadlineAt;
-    private LocalDateTime startedAt;
-    private LocalDateTime completedAt;
-    private LocalDateTime updatedAt;
+    private Instant heartbeatDeadlineAt;
+    private Instant startedAt;
+    private Instant completedAt;
+    private Instant updatedAt;
 }

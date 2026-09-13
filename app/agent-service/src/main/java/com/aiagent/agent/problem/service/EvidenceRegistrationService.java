@@ -15,6 +15,8 @@ import com.aiagent.agent.tool.service.ToolResultFormatter;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.time.Clock;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +38,7 @@ public class EvidenceRegistrationService {
     private final DatabaseOperationExecutor databaseOperationExecutor;
     private final TransactionTemplate transactionTemplate;
     private final ToolResultFormatter toolResultFormatter;
+    private final Clock clock;
 
     /** 将成功的外部工具结果登记为可引用证据，保证重复完成通知不会重复创建证据。
      *
@@ -87,6 +90,7 @@ public class EvidenceRegistrationService {
         String evidenceText = toolResultFormatter.formatForModel(result);
         String rawResult = result.getResult().toString();
         EvidenceEntity evidence = new EvidenceEntity();
+        evidence.setCreatedAt(clock.instant());
         evidence.setTaskId(taskId);
         evidence.setProblemId(task.getProblemId());
         evidence.setToolExecutionId(execution.getId());
@@ -138,6 +142,7 @@ public class EvidenceRegistrationService {
         event.setEventSource(AgentEventSource.HARNESS);
         event.setEventData("{\"toolExecutionId\":" + evidence.getToolExecutionId()
             + ",\"resultPath\":\"" + RESULT_PATH + "\"}");
+        event.setCreatedAt(clock.instant());
         return event;
     }
 

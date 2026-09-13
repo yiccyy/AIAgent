@@ -11,6 +11,7 @@ import com.aiagent.agent.llm.model.LlmChunk;
 import com.aiagent.agent.llm.model.LlmMessage;
 import com.aiagent.agent.llm.model.LlmRequest;
 import com.aiagent.agent.llm.model.ThinkingMode;
+import com.aiagent.agent.observability.HarnessLog;
 import com.aiagent.agent.tool.model.ToolCall;
 import com.aiagent.agent.tool.model.ToolDefinition;
 
@@ -23,7 +24,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Collectors;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
 import jakarta.annotation.PreDestroy;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -119,20 +120,19 @@ public class SpringAiLlmGateway implements Llm {
                 lastChunkNanos.set(System.nanoTime());
                 if (chunk.text() != null && !chunk.text().isEmpty()
                     && firstTextLogged.compareAndSet(false, true)) {
-                    log.info("模型流首文本到达，taskId={}，modelRequestNumber={}，elapsedMs={}",
-                        taskId, modelRequestNumber, elapsedMillis(startedNanos));
+                    HarnessLog.event("MODEL_FIRST_TEXT", taskId).field("modelRequestNumber", modelRequestNumber)
+                        .field("durationMs", elapsedMillis(startedNanos)).info();
                 }
             })
-            .doOnError(exception -> log.error(
-                "模型流异常，taskId={}，modelRequestNumber={}，elapsedMs={}，chunkCount={}，"
-                    + "lastChunkGapMs={}，exceptionType={}",
-                taskId, modelRequestNumber, elapsedMillis(startedNanos), chunkCount.get(),
-                gapMillis(lastChunkNanos), exception.getClass().getSimpleName(), exception))
+            .doOnError(exception -> HarnessLog.event("MODEL_STREAM_FAILED", taskId)
+                .field("modelRequestNumber", modelRequestNumber).field("durationMs", elapsedMillis(startedNanos))
+                .field("chunkCount", chunkCount.get()).field("lastChunkGapMs", gapMillis(lastChunkNanos))
+                .field("exceptionType", exception.getClass().getSimpleName()).error())
             .doFinally(signal -> {
                 if (signal != reactor.core.publisher.SignalType.ON_ERROR) {
-                    log.info("模型流结束，taskId={}，modelRequestNumber={}，signal={}，elapsedMs={}，"
-                            + "chunkCount={}",
-                        taskId, modelRequestNumber, signal, elapsedMillis(startedNanos), chunkCount.get());
+                    HarnessLog.event("MODEL_STREAM_FINISHED", taskId)
+                        .field("modelRequestNumber", modelRequestNumber).field("signal", signal)
+                        .field("durationMs", elapsedMillis(startedNanos)).field("chunkCount", chunkCount.get()).info();
                 }
             })
             .subscribeOn(modelExecutionScheduler.scheduler());
@@ -185,21 +185,24 @@ public class SpringAiLlmGateway implements Llm {
         return Flux.<LlmChunk>defer(() -> {
             Map<String, ToolCallAccumulator> toolCalls = new LinkedHashMap<>();
             Map<Integer, String> positionKeys = new HashMap<>();
-            AtomicBoolean usageLogged = new AtomicBoolean();
+            AtomicReference<Usage> latestUsage = new AtomicReference<>();
             return chatModel.stream(prompt)
                 .handle((ChatResponse response, reactor.core.publisher.SynchronousSink<LlmChunk> sink) ->
-                    collectChunk(response, sink, toolCalls, positionKeys, taskId, modelRequestNumber,
-                        usageLogged))
+                    collectChunk(response, sink, toolCalls, positionKeys, latestUsage))
+                .doOnComplete(() -> logActualUsage(latestUsage.get(), taskId, modelRequestNumber))
                 .concatWith(Mono.<LlmChunk>fromSupplier(() -> LlmChunk.completed(toolCalls.values().stream()
                     .map(ToolCallAccumulator::toToolCall).toList())));
         });
     }
 
-    /** 收集 Spring AI 响应块，并在适配层内聚合工具调用参数。 */
+    /** 收集响应块和工具参数；覆盖用量快照，避免累计流式用量被重复相加。 */
     private void collectChunk(ChatResponse response, reactor.core.publisher.SynchronousSink<LlmChunk> sink,
-        Map<String, ToolCallAccumulator> toolCalls, Map<Integer, String> positionKeys, String taskId,
-        int modelRequestNumber, AtomicBoolean usageLogged) {
-        logActualUsage(response, taskId, modelRequestNumber, usageLogged);
+        Map<String, ToolCallAccumulator> toolCalls, Map<Integer, String> positionKeys,
+        AtomicReference<Usage> latestUsage) {
+        if (response != null && response.getMetadata() != null && response.getMetadata().getUsage() != null
+            && hasPositiveTokens(response.getMetadata().getUsage())) {
+            latestUsage.set(response.getMetadata().getUsage());
+        }
         if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
             return;
         }
@@ -219,25 +222,16 @@ public class SpringAiLlmGateway implements Llm {
         }
     }
 
-    /** 记录供应商返回的真实 Token 用量；流式响应通常在末尾单独返回用量块。 */
-    private void logActualUsage(ChatResponse response, String taskId, int modelRequestNumber,
-        AtomicBoolean usageLogged) {
-        if (response == null || response.getMetadata() == null || response.getMetadata().getUsage() == null
-            || usageLogged.get()) {
+    /** 正常流结束后只打印最后一份有效用量；缺失时明确标记，不能把估算值当成供应商计费值。 */
+    private void logActualUsage(Usage usage, String taskId, int modelRequestNumber) {
+        if (usage == null) {
+            HarnessLog.event("MODEL_USAGE", taskId).field("modelRequestNumber", modelRequestNumber)
+                .field("usageSource", "UNAVAILABLE").info();
             return;
         }
-        Usage usage = response.getMetadata().getUsage();
-        // Spring AI 对流末空 choices 可能生成全零用量；全零时不能当作供应商真实统计。
-        if (!hasPositiveTokens(usage)) {
-            return;
-        }
-        if (!usageLogged.compareAndSet(false, true)) {
-            return;
-        }
-        log.info("模型真实用量，taskId={}，modelRequestNumber={}，usageSource=PROVIDER，promptTokens={}，"
-                + "completionTokens={}，totalTokens={}，nativeUsage={}",
-            taskId, modelRequestNumber, usage.getPromptTokens(), usage.getCompletionTokens(),
-            usage.getTotalTokens(), usage.getNativeUsage());
+        HarnessLog.event("MODEL_USAGE", taskId).field("modelRequestNumber", modelRequestNumber)
+            .field("usageSource", "PROVIDER").field("promptTokens", usage.getPromptTokens())
+            .field("completionTokens", usage.getCompletionTokens()).field("totalTokens", usage.getTotalTokens()).info();
     }
 
     /** 判断供应商用量对象是否至少包含一个有效 Token 数值。 */
@@ -348,12 +342,12 @@ public class SpringAiLlmGateway implements Llm {
 
     /** 记录安全的请求元数据，避免适配器日志泄露提示词和工具参数。 */
     private void logModelRequest(String taskId, int modelRequestNumber, LlmRequest request) {
-        String toolNames = request.tools().stream().map(ToolDefinition::name).collect(Collectors.joining(", "));
         int estimatedInputTokens = CONTEXT_TOKEN_ESTIMATOR.estimateRequestTokens(request);
-        log.info("模型请求，taskId={}，modelRequestNumber={}，thinkingMode={}，messageCount={}，"
-                + "toolCount={}，estimatedInputTokens={}，toolNames={}",
-            taskId, modelRequestNumber, request.thinkingMode(), request.messages().size(), request.tools().size(),
-            estimatedInputTokens, toolNames);
+        HarnessLog.event("MODEL_REQUEST", taskId).field("modelRequestNumber", modelRequestNumber)
+            .field("provider", llmProperties == null ? null : llmProperties.getProvider())
+            .field("model", llmProperties == null ? null : llmProperties.getModel())
+            .field("thinkingMode", request.thinkingMode()).field("messageCount", request.messages().size())
+            .field("toolCount", request.tools().size()).field("estimatedInputTokens", estimatedInputTokens).info();
     }
 
     /** 计算模型流耗时，避免系统时间调整影响诊断结果。 */

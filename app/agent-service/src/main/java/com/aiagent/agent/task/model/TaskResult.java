@@ -22,33 +22,33 @@ public final class TaskResult {
     private final String waitingData;
     private final String stopReason;
     private final List<ToolExecutionResult> toolExecutions;
-    /** Harness 校验通过的回答断言，知识答疑和失败任务为空。 */
-    private final List<AnswerClaim> answerClaims;
+    /** 是否为普通交流响应；普通交流不需要问题证据闭环。 */
+    private final boolean chatResponse;
 
     /** 1、接收任务最终状态和内容；2、复制为不可变工具执行列表。 */
     public TaskResult(String status, String assistantContent, int modelRequestCount, String errorCode,
         String errorMessage, List<ToolExecutionResult> toolExecutions) {
         this(status, assistantContent, modelRequestCount, errorCode, errorMessage, null, null, null,
-            toolExecutions, List.of());
+            toolExecutions, false);
     }
 
     public TaskResult(String status, String assistantContent, int modelRequestCount, String errorCode,
         String errorMessage, String outcome, String stopReason, List<ToolExecutionResult> toolExecutions) {
         this(status, assistantContent, modelRequestCount, errorCode, errorMessage, outcome, null, stopReason,
-            toolExecutions, List.of());
+            toolExecutions, false);
     }
 
     public TaskResult(String status, String assistantContent, int modelRequestCount, String errorCode,
         String errorMessage, String outcome, String waitingData, String stopReason,
         List<ToolExecutionResult> toolExecutions) {
         this(status, assistantContent, modelRequestCount, errorCode, errorMessage, outcome, waitingData, stopReason,
-            toolExecutions, List.of());
+            toolExecutions, false);
     }
 
-    /** 保存带证据断言的最终任务结果，供事务内同时写入回答和证据关系。 */
+    /** 保存带闲聊标记的任务结果，避免把普通交流误判为缺少排障证据。 */
     public TaskResult(String status, String assistantContent, int modelRequestCount, String errorCode,
         String errorMessage, String outcome, String waitingData, String stopReason,
-        List<ToolExecutionResult> toolExecutions, List<AnswerClaim> answerClaims) {
+        List<ToolExecutionResult> toolExecutions, boolean chatResponse) {
         this.status = status;
         this.assistantContent = assistantContent;
         this.modelRequestCount = modelRequestCount;
@@ -58,7 +58,7 @@ public final class TaskResult {
         this.waitingData = waitingData;
         this.stopReason = stopReason;
         this.toolExecutions = toolExecutions == null ? List.of() : List.copyOf(toolExecutions);
-        this.answerClaims = answerClaims == null ? List.of() : List.copyOf(answerClaims);
+        this.chatResponse = chatResponse;
     }
 
     public String status() {
@@ -97,7 +97,7 @@ public final class TaskResult {
         return toolExecutions;
     }
 
-    public List<AnswerClaim> answerClaims() {
-        return answerClaims;
+    public boolean chatResponse() {
+        return chatResponse;
     }
 }

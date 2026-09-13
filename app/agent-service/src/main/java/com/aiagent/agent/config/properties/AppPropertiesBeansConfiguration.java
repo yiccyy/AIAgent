@@ -15,6 +15,7 @@ import com.aiagent.agent.config.task.TaskHeartbeatScheduler;
 import com.aiagent.agent.config.tool.McpToolDiscoveryScheduler;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -27,6 +28,12 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration(proxyBeanMethods = false)
 public class AppPropertiesBeansConfiguration {
+
+    /** 固定使用 UTC 的应用时钟，核心流程通过依赖注入获得可替换的时间来源。 */
+    @Bean
+    public Clock utcClock() {
+        return Clock.systemUTC();
+    }
 
     @Bean
     public AppProperties.DatabaseOperationProperties databaseOperationProperties(AppProperties properties) {
@@ -95,6 +102,12 @@ public class AppPropertiesBeansConfiguration {
     @Bean
     public AppProperties.UserContextProperties userContextProperties(AppProperties properties) {
         return properties.getUserContext();
+    }
+
+    /** 1、读取评测开关；2、向内部追踪控制器暴露同一份配置引用。 */
+    @Bean
+    public AppProperties.EvaluationProperties evaluationProperties(AppProperties properties) {
+        return properties.getEvaluation();
     }
 
     @Bean

@@ -7,6 +7,7 @@ import com.aiagent.agent.llm.model.LlmChunk;
 import com.aiagent.agent.llm.model.LlmMessage;
 import com.aiagent.agent.llm.model.LlmRequest;
 import com.aiagent.agent.llm.model.ThinkingMode;
+import com.aiagent.agent.observability.HarnessLogCapture;
 import com.aiagent.agent.tool.model.ToolDefinition;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -15,6 +16,8 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import reactor.core.publisher.Flux;
@@ -98,5 +101,34 @@ class SpringAiLlmGatewayTests {
 
     private ChatResponse response(AssistantMessage message) {
         return new ChatResponse(List.of(new Generation(message)));
+    }
+
+    @Test
+    void shouldLogOnlyLatestUsageWithoutResponseContent() {
+        // 1、模拟累计用量和末尾空统计；2、执行模型流；3、验证只记录最后有效用量且无正文。
+        ChatModel model = mock(ChatModel.class);
+        ModelExecutionScheduler scheduler = mock(ModelExecutionScheduler.class);
+        when(scheduler.scheduler()).thenReturn(Schedulers.immediate());
+        when(model.getOptions()).thenReturn(OpenAiChatOptions.builder().model("test-model").build());
+        when(model.stream(any(Prompt.class))).thenReturn(Flux.just(usageResponse(10, 1),
+            usageResponse(10, 5), usageResponse(0, 0)));
+        SpringAiLlmGateway gateway = new SpringAiLlmGateway(() -> model, scheduler, new ModelExecutionProperties());
+        try (HarnessLogCapture capture = new HarnessLogCapture()) {
+            gateway.stream("usage-task", 2, new LlmRequest(List.of(LlmMessage.user("用户私密内容")), List.of()))
+                .blockLast();
+            assertThat(capture.events("MODEL_USAGE")).singleElement().satisfies(event -> {
+                assertThat(event.path("taskId").asText()).isEqualTo("usage-task");
+                assertThat(event.path("modelRequestNumber").asInt()).isEqualTo(2);
+                assertThat(event.path("completionTokens").asInt()).isEqualTo(5);
+                assertThat(event.path("totalTokens").asInt()).isEqualTo(15);
+            });
+            assertThat(String.join("", capture.messages())).doesNotContain("用户私密内容", "模型私密内容");
+        }
+    }
+
+    /** 构造供应商返回的累计用量快照，覆盖流式接口多次返回用量的情况。 */
+    private ChatResponse usageResponse(int input, int output) {
+        return new ChatResponse(List.of(new Generation(new AssistantMessage("模型私密内容"))),
+            ChatResponseMetadata.builder().usage(new DefaultUsage(input, output)).build());
     }
 }

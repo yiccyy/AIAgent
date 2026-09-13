@@ -1,6 +1,6 @@
 package com.aiagent.agent.problem.entity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.Data;
 
 /**
@@ -14,5 +14,5 @@ public class ProblemReferenceEntity {
     private String documentId;
     private String referenceType;
     private String reason;
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 }

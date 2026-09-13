@@ -4,7 +4,7 @@ import com.aiagent.agent.common.exception.AgentErrorCode;
 import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.web.exception.ErrorResponse;
 
-import java.time.Instant;
+import java.time.Clock;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +19,12 @@ import org.springframework.web.server.ServerWebInputException;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private final Clock clock;
+
+    public GlobalExceptionHandler(Clock clock) {
+        this.clock = clock;
+    }
 
     /** 将请求字段校验异常转换为客户端可直接修正的统一错误响应。 */
     @ExceptionHandler(WebExchangeBindException.class)
@@ -66,7 +72,7 @@ public class GlobalExceptionHandler {
 
     /** 构造统一错误响应对象，并使用指定 HTTP 状态码返回客户端。 */
     private ResponseEntity<ErrorResponse> buildResponse(HttpStatus status, String code, String message) {
-        ErrorResponse response = ErrorResponse.builder().code(code).message(message).timestamp(Instant.now()).build();
+        ErrorResponse response = ErrorResponse.builder().code(code).message(message).timestamp(clock.instant()).build();
         return ResponseEntity.status(status).body(response);
     }
 }

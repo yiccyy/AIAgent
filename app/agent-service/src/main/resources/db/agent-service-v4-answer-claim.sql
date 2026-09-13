@@ -15,7 +15,7 @@ BEGIN
             task_id CHAR(36) NOT NULL COMMENT '所属任务标识',
             problem_id CHAR(36) NOT NULL COMMENT '所属问题标识',
             claim_no INT NOT NULL COMMENT '回答中的断言顺序',
-            claim_type VARCHAR(20) NOT NULL COMMENT '断言类型：FACT、CONCLUSION、LIMITATION、NEXT_STEP',
+            claim_type VARCHAR(20) NOT NULL COMMENT '断言类型：FACT、ROOT_CAUSE、NOT_CONFIRMED、NEXT_STEP',
             claim_text TEXT NOT NULL COMMENT '经过 Harness 校验的断言内容',
             created_at DATETIME(6) NOT NULL COMMENT '创建时间',
             PRIMARY KEY (id),

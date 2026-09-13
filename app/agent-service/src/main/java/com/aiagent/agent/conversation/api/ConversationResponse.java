@@ -3,7 +3,7 @@ package com.aiagent.agent.conversation.api;
 import com.aiagent.agent.conversation.entity.ConversationEntity;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 
@@ -20,11 +20,11 @@ public final class ConversationResponse {
     private final String mode;
     private final String activeTaskId;
     private final String activeProblemId;
-    private final LocalDateTime createdAt;
-    private final LocalDateTime updatedAt;
+    private final Instant createdAt;
+    private final Instant updatedAt;
 
     public ConversationResponse(String id, String title, String status, String mode, String activeTaskId,
-        String activeProblemId, LocalDateTime createdAt, LocalDateTime updatedAt) {
+        String activeProblemId, Instant createdAt, Instant updatedAt) {
         this.id = id;
         this.title = title;
         this.status = status;
@@ -47,6 +47,6 @@ public final class ConversationResponse {
     @JsonProperty("mode") public String mode() { return mode; }
     @JsonProperty("activeTaskId") public String activeTaskId() { return activeTaskId; }
     @JsonProperty("activeProblemId") public String activeProblemId() { return activeProblemId; }
-    @JsonProperty("createdAt") public LocalDateTime createdAt() { return createdAt; }
-    @JsonProperty("updatedAt") public LocalDateTime updatedAt() { return updatedAt; }
+    @JsonProperty("createdAt") public Instant createdAt() { return createdAt; }
+    @JsonProperty("updatedAt") public Instant updatedAt() { return updatedAt; }
 }

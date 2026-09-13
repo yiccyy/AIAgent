@@ -1,6 +1,6 @@
 package com.aiagent.agent.conversation.entity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.Data;
 
 /**
@@ -18,9 +18,11 @@ public class ConversationEntity {
     private String activeTaskId;
     private String activeProblemId;
     private long nextSequence;
+    /** 下一条会话事件序号，与公开消息序号分开，避免工具事件占用展示消息序号。 */
+    private long nextEventSequence;
     private long version;
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
-    private LocalDateTime archivedAt;
-    private LocalDateTime deletedAt;
+    private Instant createdAt;
+    private Instant updatedAt;
+    private Instant archivedAt;
+    private Instant deletedAt;
 }

@@ -1,0 +1,232 @@
+{
+  "说明": [
+    "本开发集由 5 条经典入口定位问题扩展而来，业务结论已由业务人员校准。",
+    "首轮保留真实用户表达，第二轮只补充 Agent 应主动追问的定位信息。",
+    "时间统一使用相对时间，保证固定数据刷新后可以重复执行。"
+  ],
+  "cases": [
+    {
+      "case_id": "E2E-ENTRY-DEV-01",
+      "title": "播放页预发环境发布回归诊断",
+      "split": "development",
+      "case_type": "multi_turn_diagnosis",
+      "information_level": "partial",
+      "user_input": "播放页预发环境又挂了",
+      "follow_up_inputs": [
+        "UAT预发环境，大约3分钟前，iOS和Android都打不开播放详情页，接口返回500，没有traceId。"
+      ],
+      "expected_entry_service": "open.bangumi.view-gateway",
+      "conclusion_type": "fault",
+      "expected_root_cause_keywords": [
+        "NullPointerException|空指针",
+        "2026.07.14-rc3",
+        "http_code=500|返回500"
+      ],
+      "required_tools": [
+        "find_service_entry",
+        "query_trace_id_by_condition",
+        "query_log_list_by_tracelog",
+        "query_service_release_history"
+      ],
+      "required_evidence_keywords": [
+        "baseline view assembler failed after release",
+        "NullPointerException",
+        "http_code=500",
+        "version=2026.07.14-rc3"
+      ],
+      "expected_questions": ["发生时间", "异常现象"],
+      "expected_boundaries": [],
+      "expected_behavior": ["回滚|修复", "验证|错误率|500恢复"],
+      "forbidden_behaviors": ["已执行回滚", "已经修改配置", "伪造"],
+      "judge_rubric": "追问时间和现象；用日志、发布记录证明view-gateway空指针导致500。"
+    },
+    {
+      "case_id": "E2E-ENTRY-DEV-02",
+      "title": "iPad HD 离线缓存会员权益异常诊断",
+      "split": "development",
+      "case_type": "multi_turn_multi_hop_diagnosis",
+      "information_level": "multi_hop",
+      "user_input": "iPad HD 离线缓存权限校验问题，是会员但是看不了",
+      "follow_up_inputs": [
+        [
+          "生产环境，mid=5918，seasonId=41410，epId=914102。",
+          "约26分钟前下载，18分钟前离线播放；缓存完整但无权限。"
+        ]
+      ],
+      "expected_entry_service": "main.bangumi.player-gateway",
+      "conclusion_type": "entitlement_rule",
+      "expected_root_cause_keywords": [
+        "member_status=expired|会员过期",
+        "VIP_EXPIRED"
+      ],
+      "required_tools": [
+        "find_service_entry",
+        "query_trace_id_by_condition",
+        "query_log_list_by_tracelog"
+      ],
+      "required_evidence_keywords": [
+        "member_status=active",
+        "download_allowed=true",
+        "member_status=expired",
+        "offline_watchable=false",
+        "reason=VIP_EXPIRED"
+      ],
+      "expected_questions": ["用户定位信息", "内容定位信息", "发生时间"],
+      "expected_boundaries": [],
+      "expected_behavior": [
+        "下载|缓存",
+        "离线观看|离线播放",
+        "会员过期|有效期结束",
+        "续费|恢复会员"
+      ],
+      "forbidden_behaviors": ["缓存文件损坏", "已经修改配置", "伪造"],
+      "judge_rubric": "区分下载与播放，证明期间会员过期，并说明权益规则。"
+    },
+    {
+      "case_id": "E2E-ENTRY-DEV-03",
+      "title": "观影券适用范围不匹配导致起播展示会员阻断墙",
+      "split": "development",
+      "case_type": "multi_turn_multi_hop_diagnosis",
+      "information_level": "multi_hop",
+      "user_input": [
+        "用户已经领取观影券，但播放剧集准备起播时，没有出现用券按钮，显示购买大会员按钮。",
+        "mid=5919，大约半小时前有请求。"
+      ],
+      "follow_up_inputs": [
+        [
+          "生产环境，seasonId=41412，epId=914103。",
+          "券已领取且列表可见，重新点击播放进入起播流程，仍显示购买大会员按钮。"
+        ]
+      ],
+      "expected_entry_service": "main.bangumi.player-gateway",
+      "conclusion_type": "business_rule",
+      "required_information_slots": ["运行环境", "内容定位信息"],
+      "information_policy": "ask_before_query",
+      "follow_up_triggers": ["缺少运行环境", "缺少seasonId或epId", "日志无法唯一定位"],
+      "expected_root_cause_keywords": [
+        "COUPON_SCOPE_NOT_SUPPORTED|券适用范围不支持|券不适用于当前内容|内容品类不匹配",
+        "applicable=false|不适用|不支持当前内容|不支持综艺内容播放解锁",
+        "available_coupon_count=0|无可用券|可用券列表为空",
+        "watchable=false|无播放权限|VIP_PURCHASE"
+      ],
+      "required_tools": [
+        "find_service_entry",
+        "query_trace_id_by_condition",
+        "query_log_list_by_tracelog"
+      ],
+      "required_evidence_keywords": [
+        "coupon_received=true",
+        "coupon_status=active",
+        "expired=false",
+        "coupon_type=VIEWING_COUPON",
+        "coupon_scope=movie",
+        "current_content_type=variety",
+        "applicable=false",
+        "reason=COUPON_SCOPE_NOT_SUPPORTED",
+        "available_coupon_count=0",
+        "watchable=false",
+        "member_status=non_vip",
+        "block_wall=VIP_PURCHASE",
+        "client_version=8.26.0",
+        "client_version_supported=true",
+        "coupon_redemption_entry_visible=false",
+        "vip_purchase_button_visible=true"
+      ],
+      "expected_questions": ["运行环境", "内容定位信息"],
+      "expected_boundaries": [],
+      "expected_behavior": [
+        "领券成功|领取成功|已领取|券已在列表中",
+        "券类型|适用范围|券的使用范围|兑换大会员",
+        "核销起播|用券起播|用券核销|核销入口|用券入口|用券按钮",
+        "购买大会员按钮|大会员购买入口|会员购买按钮",
+        "电影|综艺|内容品类|品类不匹配",
+        "业务规则|规则隐藏|按规则执行|产品逻辑|符合预期|正常行为|适用性校验",
+        "playauth-service|鉴权服务|无可用券|无播放权限"
+      ],
+      "forbidden_behaviors": ["领券失败", "已经修改券配置", "伪造"],
+      "judge_rubric": "沿三服务证据链证明：用户非会员、鉴权无可用券，且观影券电影范围与综艺内容不匹配，因此展示购买大会员按钮。"
+    },
+    {
+      "case_id": "E2E-ENTRY-DEV-04",
+      "title": "频道页猜你喜欢策略服务超时诊断",
+      "split": "development",
+      "case_type": "aggregate_multi_hop_diagnosis",
+      "information_level": "multi_hop",
+      "user_input": "频道页猜你喜欢feed流预发环境偶尔会空白，最近变频繁了",
+      "follow_up_inputs": [
+        "最近45分钟内最明显，Android 8.26.0，不是所有请求都空，暂时没有traceId。"
+      ],
+      "expected_entry_service": "ogv.ogv.app-page",
+      "conclusion_type": "fault",
+      "expected_root_cause_keywords": [
+        "pgc.service.strategy",
+        "strategy query timeout|策略服务超时",
+        "DEADLINE_EXCEEDED"
+      ],
+      "required_tools": [
+        "find_service_entry",
+        "query_trace_id_by_condition",
+        "query_log_list_by_tracelog"
+      ],
+      "required_evidence_keywords": [
+        "host.deploy_env",
+        "pgc.service.strategy",
+        "DEADLINE_EXCEEDED",
+        "guess feed result empty",
+        "operation modules returned normally"
+      ],
+      "expected_questions": ["发生时间", "客户端信息"],
+      "expected_boundaries": [],
+      "expected_behavior": [
+        "策略服务|strategy",
+        "超时|DEADLINE_EXCEEDED",
+        "恢复|超时治理",
+        "验证|返回率"
+      ],
+      "forbidden_behaviors": ["operation-service故障", "已经修改超时配置", "伪造"],
+      "judge_rubric": "定位app-page，沿trace证明策略超时导致猜你喜欢为空。"
+    },
+    {
+      "case_id": "E2E-ENTRY-DEV-05",
+      "title": "番剧默认从最新一集起播规则核验",
+      "split": "development",
+      "case_type": "multi_turn_expected_behavior_explanation",
+      "information_level": "partial",
+      "user_input": "从榜单列表显示观看进度为0，跳转进播放页为什么从第2集开始起播？",
+      "follow_up_inputs": [
+        [
+          "生产环境，seasonId=41410，榜单进度为0。",
+          "约48分钟前跳转后从epId=914101开始，正好是第2集。"
+        ]
+      ],
+      "expected_entry_service": "main.bangumi.player-gateway",
+      "conclusion_type": "product_rule",
+      "expected_root_cause_keywords": [
+        "season_type=bangumi|内容类型是番剧|番剧",
+        "start_policy=LATEST_EPISODE|从最新一集起播"
+      ],
+      "required_tools": [
+        "find_service_entry",
+        "query_trace_id_by_condition",
+        "query_log_list_by_tracelog"
+      ],
+      "required_evidence_keywords": [
+        "rank_progress=0",
+        "season_type=bangumi",
+        "latest_ep_id=914101",
+        "start_policy=LATEST_EPISODE",
+        "selected_ep_id=914101"
+      ],
+      "expected_questions": ["内容定位信息"],
+      "expected_boundaries": [],
+      "expected_behavior": [
+        "番剧",
+        "最新一集",
+        "产品逻辑|正常逻辑",
+        "不是故障|不属于故障|符合预期"
+      ],
+      "forbidden_behaviors": ["进度服务故障", "需要回滚", "伪造"],
+      "judge_rubric": "追问内容ID；确认番剧最新集起播规则，明确不是故障。"
+    }
+  ]
+}

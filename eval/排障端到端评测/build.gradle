@@ -1,0 +1,45 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+group = rootProject.group
+version = rootProject.version
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+dependencies {
+    implementation platform('org.springframework.boot:spring-boot-dependencies:4.1.0')
+    implementation 'org.springframework.boot:spring-boot-starter-json'
+
+    // 评测只依赖 MCP 工具的公开运行接口，不把评测代码放入具体服务源码。
+    testImplementation platform('org.springframework.boot:spring-boot-dependencies:4.1.0')
+    testImplementation project(':app:mcp-server')
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-parameters']
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    // 评测数据和评测代码同目录，避免评测依赖服务内部资源路径。
+    systemProperty 'aiagent.eval.dir', project.projectDir.absolutePath
+}
+
+application {
+    mainClass = 'com.aiagent.eval.devops.AgentEvalApplication'
+}
+
+tasks.withType(JavaExec).configureEach {
+    systemProperty 'aiagent.eval.dir', project.projectDir.absolutePath
+}

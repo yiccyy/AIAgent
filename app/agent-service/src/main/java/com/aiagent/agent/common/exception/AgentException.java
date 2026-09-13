@@ -36,6 +36,11 @@ public class AgentException extends RuntimeException {
         return new AgentException(AgentErrorCode.CONFLICT, message, null);
     }
 
+    /** 构造模型未按结果协议完成收口的失败，供任务展示层生成针对性摘要。 */
+    public static AgentException modelProtocolFailure(String message) {
+        return new AgentException(AgentErrorCode.MODEL_PROTOCOL_FAILURE, message, null);
+    }
+
     /** 构造不暴露底层细节的外部依赖异常，供接口层返回安全错误。 */
     public static AgentException dependencyUnavailable(String message) {
         return new AgentException(AgentErrorCode.DEPENDENCY_UNAVAILABLE, message, null);

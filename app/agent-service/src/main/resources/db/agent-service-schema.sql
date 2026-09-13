@@ -12,6 +12,7 @@ CREATE TABLE conversation (
     active_task_id CHAR(36) NULL COMMENT '当前正在执行的任务标识',
     active_problem_id CHAR(36) NULL COMMENT '当前问题标识',
     next_sequence BIGINT NOT NULL DEFAULT 1 COMMENT '下一条消息序号',
+    next_event_sequence BIGINT NOT NULL DEFAULT 1 COMMENT '下一条会话事件序号',
     version BIGINT NOT NULL DEFAULT 0 COMMENT '乐观锁版本号',
     created_at DATETIME(6) NOT NULL COMMENT '创建时间',
     updated_at DATETIME(6) NOT NULL COMMENT '最后更新时间',
@@ -50,6 +51,36 @@ CREATE TABLE conversation_message (
   COLLATE = utf8mb4_0900_ai_ci
   COMMENT = '会话消息表';
 
+CREATE TABLE conversation_event (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '事件唯一标识',
+    conversation_id CHAR(36) NOT NULL COMMENT '所属会话标识',
+    sequence_no BIGINT NOT NULL COMMENT '会话内事件序号',
+    task_id CHAR(36) NOT NULL COMMENT '所属任务标识',
+    problem_id CHAR(36) NULL COMMENT '所属问题标识',
+    event_type VARCHAR(32) NOT NULL COMMENT '事件类型',
+    role VARCHAR(20) NOT NULL COMMENT '模型协议角色',
+    model_round INT NULL COMMENT '任务内模型请求轮次',
+    tool_batch_no INT NULL COMMENT '工具调用批次',
+    call_index INT NULL COMMENT '工具在批次内的原始位置',
+    content MEDIUMTEXT NULL COMMENT '消息正文或工具结果',
+    tool_call_id VARCHAR(160) NULL COMMENT '工具调用标识',
+    tool_name VARCHAR(160) NULL COMMENT '工具名称',
+    tool_arguments_json MEDIUMTEXT NULL COMMENT '工具调用参数',
+    tool_execution_id BIGINT NULL COMMENT '关联工具执行记录',
+    status VARCHAR(20) NOT NULL COMMENT '事件状态',
+    created_at DATETIME(6) NOT NULL COMMENT '创建时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_event_conversation_sequence (conversation_id, sequence_no),
+    KEY idx_event_task_sequence (task_id, sequence_no),
+    KEY idx_event_problem_sequence (problem_id, sequence_no),
+    KEY idx_event_tool_call (task_id, tool_call_id),
+    CONSTRAINT fk_event_conversation
+        FOREIGN KEY (conversation_id) REFERENCES conversation (id) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_0900_ai_ci
+  COMMENT = '可重放的会话事件流';
+
 CREATE TABLE agent_task (
     id CHAR(36) NOT NULL COMMENT '任务唯一标识',
     conversation_id CHAR(36) NOT NULL COMMENT '所属会话标识',
@@ -60,7 +91,7 @@ CREATE TABLE agent_task (
     assistant_message_id BIGINT NOT NULL COMMENT '助手消息占位标识',
     idempotency_key VARCHAR(128) NULL COMMENT '幂等请求标识',
     status VARCHAR(20) NOT NULL COMMENT '任务状态：RUNNING、COMPLETED、FAILED、CANCELLED、INTERRUPTED',
-    outcome VARCHAR(32) NULL COMMENT '任务结果：CONTINUE、NEED_USER_CONFIRMATION、RESOLVED、NO_CONCLUSION',
+    outcome VARCHAR(32) NULL COMMENT '任务结果：CONTINUE、NEED_USER_CONFIRMATION、RESOLVED、UNABLE_TO_CONFIRM',
     current_stage VARCHAR(40) NULL COMMENT '任务当前阶段',
     checkpoint VARCHAR(64) NULL COMMENT '任务执行断点',
     system_prompt_hash CHAR(64) NOT NULL COMMENT '实际使用的系统提示词 SHA-256 哈希',
@@ -102,7 +133,7 @@ CREATE TABLE task_answer_claim (
     task_id CHAR(36) NOT NULL COMMENT '所属任务标识',
     problem_id CHAR(36) NOT NULL COMMENT '所属问题标识',
     claim_no INT NOT NULL COMMENT '回答中的断言顺序',
-    claim_type VARCHAR(20) NOT NULL COMMENT '断言类型：FACT、CONCLUSION、LIMITATION、NEXT_STEP',
+    claim_type VARCHAR(20) NOT NULL COMMENT '断言类型：FACT、ROOT_CAUSE、NOT_CONFIRMED、NEXT_STEP',
     claim_text TEXT NOT NULL COMMENT '经过 Harness 校验的断言内容',
     created_at DATETIME(6) NOT NULL COMMENT '创建时间',
     PRIMARY KEY (id),
@@ -171,9 +202,8 @@ CREATE TABLE possible_reason (
     final_rank INT UNSIGNED NULL COMMENT '最终原因排序',
     created_round INT UNSIGNED NOT NULL COMMENT '创建假设时的模型轮次',
     version INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '乐观锁版本号',
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
-    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
-        ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间',
+    created_at DATETIME(6) NOT NULL COMMENT '创建时间（UTC 数值）',
+    updated_at DATETIME(6) NOT NULL COMMENT '更新时间（UTC 数值）',
     PRIMARY KEY (id),
     KEY idx_reason_task_status (task_id, status, id),
     KEY idx_reason_problem_status (problem_id, status, id),
@@ -201,7 +231,7 @@ CREATE TABLE evidence (
     data_start_time DATETIME(6) NULL COMMENT '证据对应数据的开始时间',
     data_end_time DATETIME(6) NULL COMMENT '证据对应数据的结束时间',
     content_hash CHAR(64) NOT NULL COMMENT '原始证据片段 SHA-256 哈希',
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+    created_at DATETIME(6) NOT NULL COMMENT '创建时间（UTC 数值）',
     PRIMARY KEY (id),
     KEY idx_evidence_task_tool (task_id, tool_execution_id, id),
     KEY idx_evidence_problem_tool (problem_id, tool_execution_id, id),
@@ -251,9 +281,8 @@ CREATE TABLE reason_evidence_relation (
     relation_reason TEXT NOT NULL COMMENT '关系判断说明',
     model_round INT UNSIGNED NOT NULL COMMENT '做出判断时的模型轮次',
     version INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '乐观锁版本号',
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
-    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
-        ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间',
+    created_at DATETIME(6) NOT NULL COMMENT '创建时间（UTC 数值）',
+    updated_at DATETIME(6) NOT NULL COMMENT '更新时间（UTC 数值）',
     PRIMARY KEY (id),
     UNIQUE KEY uk_reason_evidence (reason_id, evidence_id),
     KEY idx_relation_task_reason (task_id, reason_id, relation_type, id),
@@ -295,7 +324,7 @@ CREATE TABLE agent_event (
     next_publish_at DATETIME(6) NULL COMMENT '下次发布时间',
     published_at DATETIME(6) NULL COMMENT '事件成功发布时间',
     last_publish_error VARCHAR(1000) NULL COMMENT '最近一次发布错误',
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '事件时间',
+    created_at DATETIME(6) NOT NULL COMMENT '事件时间（UTC 数值）',
     PRIMARY KEY (id),
     KEY idx_agent_event_task_time (task_id, id),
     KEY idx_agent_event_task_type (task_id, event_type, id),
@@ -313,6 +342,7 @@ CREATE TABLE conversation_summary (
     id BIGINT NOT NULL AUTO_INCREMENT COMMENT '摘要唯一标识',
     conversation_id CHAR(36) NOT NULL COMMENT '所属会话标识',
     content MEDIUMTEXT NOT NULL COMMENT '摘要内容',
+    tool_summary MEDIUMTEXT NOT NULL COMMENT '工具结果压缩摘要',
     last_summarized_sequence BIGINT NOT NULL COMMENT '最后已摘要的消息序号',
     summarized_message_count INT NOT NULL COMMENT '本次摘要覆盖的消息数量',
     created_at DATETIME(6) NOT NULL COMMENT '创建时间',

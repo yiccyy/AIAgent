@@ -13,11 +13,6 @@ public class RagSearchToolRequest {
         requiredMode = Schema.RequiredMode.REQUIRED)
     private String query;
 
-    @Schema(description = "目标知识库的逻辑标识，用于选择和隔离检索范围",
-        minLength = 1, maxLength = 128,
-        requiredMode = Schema.RequiredMode.REQUIRED)
-    private String knowledgeBaseId;
-
     @Schema(description = "最多返回的知识片段数量", minimum = "1", maximum = "3", defaultValue = "3",
         requiredMode = Schema.RequiredMode.NOT_REQUIRED)
     private Integer topK = 3;

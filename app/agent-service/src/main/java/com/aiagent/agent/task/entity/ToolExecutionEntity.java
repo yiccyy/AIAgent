@@ -1,5 +1,6 @@
 package com.aiagent.agent.task.entity;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import lombok.Data;
 
@@ -22,7 +23,7 @@ public class ToolExecutionEntity {
     private String resultPath;
     private String resultHash;
     private Long resultSize;
-    private LocalDateTime resultExpiresAt;
+    private Instant resultExpiresAt;
     private String queryTimezone;
     private LocalDateTime queryStartAt;
     private LocalDateTime queryEndAt;
@@ -31,8 +32,8 @@ public class ToolExecutionEntity {
     private String errorMessage;
     private int attempts;
     private Long durationMs;
-    private LocalDateTime createdAt;
-    private LocalDateTime startedAt;
-    private LocalDateTime completedAt;
-    private LocalDateTime updatedAt;
+    private Instant createdAt;
+    private Instant startedAt;
+    private Instant completedAt;
+    private Instant updatedAt;
 }

@@ -1,6 +1,6 @@
 package com.aiagent.agent.conversation.entity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.Data;
 
 /**
@@ -20,6 +20,11 @@ public class ConversationMessageEntity {
     private String status;
     private String content;
     private boolean includedInContext;
-    private LocalDateTime createdAt;
-    private LocalDateTime completedAt;
+    /** Redis 事件缓存字段；普通会话消息为空。 */
+    private String eventType;
+    private String toolCallId;
+    private String toolName;
+    private String toolArgumentsJson;
+    private Instant createdAt;
+    private Instant completedAt;
 }

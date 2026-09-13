@@ -28,9 +28,14 @@ public class ConversationSummaryService {
 
     private static final int MAX_TOKENS_PER_SUMMARY_REQUEST = 6000;
     private static final String SUMMARY_SYSTEM_PROMPT = """
-        你负责压缩排障会话。只保留用户目标、已确认事实、关键工具结论、
-        未解决问题和必要约束。不得补充原文不存在的事实，不得输出隐藏思维过程。
-        使用简洁中文，摘要控制在 2000 字以内。
+        你负责压缩用户与助手的历史会话，不负责总结工具结果和证据。
+        只输出简洁中文，不得补充原文不存在的事实，不得输出隐藏思维过程。
+        必须严格使用以下格式，摘要控制在 2000 字以内：
+        【用户问题】用户希望解决的问题。
+        【用户提供的信息】用户明确给出的事实、背景和补充条件。
+        【已经达成的共识】用户与助手已经确认的处理方向和决定，
+        不重复工具日志和指标内容。
+        【会话约束与待确认】必须遵守的限制，以及仍需用户确认的信息。
         """;
 
     private final Llm llm;
@@ -128,7 +133,8 @@ public class ConversationSummaryService {
             .filter(message -> message.getSequenceNo() > lastPreviouslySummarizedSequence).toList();
         List<ConversationMessageEntity> recentMessages = List.copyOf(
             eligible.subList(recentMessagesStart, eligible.size()));
-        return new SummaryPlan(messagesToSummarize, recentMessages);
+        return new SummaryPlan(messagesToSummarize, recentMessages,
+            previous == null ? "" : previous.getToolSummary());
     }
 
     /** 从会话尾部找到最近指定轮用户消息的起始位置，保证保留完整对话轮次。 */
@@ -226,22 +232,24 @@ public class ConversationSummaryService {
         ConversationSummaryEntity previous, SummaryPlan plan) {
         if (plan.messagesToSummarize().isEmpty()) {
             long lastSummarizedSequence = previous == null ? 0 : previous.getLastSummarizedSequence();
-            return Mono.just(new ConversationSummaryResult(summary, lastSummarizedSequence, plan.recentMessages()));
+            return Mono.just(new ConversationSummaryResult(summary, toolSummary(previous), lastSummarizedSequence,
+                plan.recentMessages()));
         }
         long lastSummarizedSequence = plan.messagesToSummarize()
             .get(plan.messagesToSummarize().size() - 1).getSequenceNo();
         // 起点：写入摘要数据库；转换：把保存结果转成上下文摘要结果；
         // 异常时复用并发实例的相同范围结果。
-        Mono<ConversationSummaryEntity> savedSummary = summaryPersistenceService.saveSummaryReactive(conversationId,
-            summary, lastSummarizedSequence, plan.messagesToSummarize().size());
+        Mono<ConversationSummaryEntity> savedSummary = saveSummaryReactive(conversationId, summary, previous,
+            lastSummarizedSequence, plan.messagesToSummarize().size());
         Mono<ConversationSummaryResult> result = savedSummary.map(saved ->
-            new ConversationSummaryResult(saved.getContent(), saved.getLastSummarizedSequence(),
-                plan.recentMessages()));
+            new ConversationSummaryResult(saved.getContent(), saved.getToolSummary(),
+                saved.getLastSummarizedSequence(), plan.recentMessages()));
         return result.onErrorResume(DuplicateKeyException.class, exception -> {
                 log.info("相同消息范围的摘要已由其他实例保存，conversationId={}，"
                         + "lastSummarizedSequence={}",
                     conversationId, lastSummarizedSequence);
-                return Mono.just(new ConversationSummaryResult(summary, lastSummarizedSequence, plan.recentMessages()));
+                return Mono.just(new ConversationSummaryResult(summary, toolSummary(previous), lastSummarizedSequence,
+                    plan.recentMessages()));
         });
     }
 
@@ -250,27 +258,53 @@ public class ConversationSummaryService {
         ConversationSummaryEntity previous, SummaryPlan plan) {
         if (plan.messagesToSummarize().isEmpty()) {
             long lastSequence = previous == null ? 0 : previous.getLastSummarizedSequence();
-            return new ConversationSummaryResult(summary, lastSequence, plan.recentMessages());
+            return new ConversationSummaryResult(summary, toolSummary(previous), lastSequence, plan.recentMessages());
         }
         long lastSequence = plan.messagesToSummarize()
             .get(plan.messagesToSummarize().size() - 1).getSequenceNo();
         try {
-            ConversationSummaryEntity saved = summaryPersistenceService.saveSummary(conversationId, summary,
-                lastSequence, plan.messagesToSummarize().size());
-            return new ConversationSummaryResult(saved.getContent(), saved.getLastSummarizedSequence(),
-                plan.recentMessages());
+            ConversationSummaryEntity saved = saveSummary(conversationId, summary, previous, lastSequence,
+                plan.messagesToSummarize().size());
+            return new ConversationSummaryResult(saved.getContent(), saved.getToolSummary(),
+                saved.getLastSummarizedSequence(), plan.recentMessages());
         } catch (DuplicateKeyException exception) {
             log.info("相同消息范围的摘要已由其他实例保存，conversationId={}，"
                     + "lastSummarizedSequence={}",
                 conversationId, lastSequence);
-            return new ConversationSummaryResult(summary, lastSequence, plan.recentMessages());
+            return new ConversationSummaryResult(summary, toolSummary(previous), lastSequence, plan.recentMessages());
         }
+    }
+
+    /** 兼容旧摘要调用，同时在已有工具摘要时将其带入新摘要记录。 */
+    private Mono<ConversationSummaryEntity> saveSummaryReactive(String conversationId, String summary,
+        ConversationSummaryEntity previous, long lastSequence, int messageCount) {
+        if (previous == null || previous.getToolSummary() == null || previous.getToolSummary().isBlank()) {
+            return summaryPersistenceService.saveSummaryReactive(conversationId, summary, lastSequence, messageCount);
+        }
+        return summaryPersistenceService.saveSummaryReactive(conversationId, summary, previous.getToolSummary(),
+            lastSequence, messageCount);
+    }
+
+    /** 读取已有工具摘要，文本摘要刷新时不得清空工具层信息。 */
+    private String toolSummary(ConversationSummaryEntity previous) {
+        return previous == null ? "" : previous.getToolSummary();
+    }
+
+    /** 保存文本摘要并沿用已有工具摘要，避免刷新文本摘要时丢失工具信息。 */
+    private ConversationSummaryEntity saveSummary(String conversationId, String summary,
+        ConversationSummaryEntity previous, long lastSequence, int messageCount) {
+        if (previous == null || previous.getToolSummary() == null || previous.getToolSummary().isBlank()) {
+            return summaryPersistenceService.saveSummary(conversationId, summary, lastSequence, messageCount);
+        }
+        return summaryPersistenceService.saveSummary(conversationId, summary, previous.getToolSummary(), lastSequence,
+            messageCount);
     }
 
     /** 估算系统提示词、历史消息和当前问题的 Token 总量，判断是否满足上下文上限。 */
     private boolean fitsContextLimit(SummaryPlan plan, String systemPrompt, String currentUserContent) {
         int tokens = tokenEstimator.estimateTokens(systemPrompt)
             + tokenEstimator.estimateTokens(currentUserContent);
+        tokens += tokenEstimator.estimateTokens(plan.toolSummary());
         tokens += plan.recentMessages().stream().mapToInt(message ->
             tokenEstimator.estimateTokens(message.getContent())).sum();
         return tokens <= conversationProperties.getMaxContextTokens();
@@ -281,7 +315,8 @@ public class ConversationSummaryService {
         String systemPrompt, String currentUserContent) {
         int tokens = tokenEstimator.estimateTokens(systemPrompt)
             + tokenEstimator.estimateTokens(currentUserContent)
-            + tokenEstimator.estimateTokens(summaryResult.summary());
+            + tokenEstimator.estimateTokens(summaryResult.summary())
+            + tokenEstimator.estimateTokens(summaryResult.toolSummary());
         tokens += summaryResult.recentMessages().stream().mapToInt(message ->
             tokenEstimator.estimateTokens(message.getContent())).sum();
         if (tokens > conversationProperties.getMaxContextTokens()) {
@@ -296,7 +331,8 @@ public class ConversationSummaryService {
         String systemPrompt, String currentUserContent) {
         int tokens = tokenEstimator.estimateTokens(systemPrompt)
             + tokenEstimator.estimateTokens(currentUserContent)
-            + tokenEstimator.estimateTokens(summaryResult.summary());
+            + tokenEstimator.estimateTokens(summaryResult.summary())
+            + tokenEstimator.estimateTokens(summaryResult.toolSummary());
         tokens += summaryResult.recentMessages().stream().mapToInt(message ->
             tokenEstimator.estimateTokens(message.getContent())).sum();
         if (tokens > conversationProperties.getMaxContextTokens()) {
@@ -324,11 +360,13 @@ public class ConversationSummaryService {
 
         private final List<ConversationMessageEntity> messagesToSummarize;
         private final List<ConversationMessageEntity> recentMessages;
+        private final String toolSummary;
 
         private SummaryPlan(List<ConversationMessageEntity> messagesToSummarize,
-            List<ConversationMessageEntity> recentMessages) {
+            List<ConversationMessageEntity> recentMessages, String toolSummary) {
             this.messagesToSummarize = messagesToSummarize;
             this.recentMessages = recentMessages;
+            this.toolSummary = toolSummary == null ? "" : toolSummary;
         }
 
         private List<ConversationMessageEntity> messagesToSummarize() {
@@ -337,6 +375,10 @@ public class ConversationSummaryService {
 
         private List<ConversationMessageEntity> recentMessages() {
             return recentMessages;
+        }
+
+        private String toolSummary() {
+            return toolSummary;
         }
     }
 }

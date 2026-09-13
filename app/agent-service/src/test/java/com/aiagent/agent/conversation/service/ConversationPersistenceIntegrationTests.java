@@ -18,7 +18,6 @@ import com.aiagent.agent.task.event.TaskEventService;
 import com.aiagent.agent.task.event.TaskStreamEvent;
 import com.aiagent.agent.task.model.TaskResult;
 import com.aiagent.agent.task.model.TaskStartResult;
-import com.aiagent.agent.task.model.AnswerClaim;
 import com.aiagent.agent.task.service.AgentTaskPersistenceService;
 import com.aiagent.agent.task.service.AgentTaskQueryService;
 import com.aiagent.agent.task.service.ConversationTaskLockService;
@@ -136,7 +135,7 @@ class ConversationPersistenceIntegrationTests {
         toolExecutionLifecycleService.completeExecutionReactive(taskStartResult.task().getId(), tool).block();
         taskPersistenceService.finishTaskReactive(taskStartResult, new TaskResult(TaskStatus.COMPLETED.name(),
             "订单服务正常", 2, null, null, TaskOutcome.CONTINUE.name(), null, null, List.of(tool),
-            limitationClaims()))
+            false))
             .block();
 
         assertThat(conversationMapper.listToolExecutions(taskStartResult.task().getId()))
@@ -166,7 +165,7 @@ class ConversationPersistenceIntegrationTests {
 
         taskPersistenceService.finishTaskReactive(task, new TaskResult(TaskStatus.COMPLETED.name(),
             "任务已经完成", 1, null, null, TaskOutcome.CONTINUE.name(), null, null, List.of(),
-            limitationClaims()))
+            false))
             .block();
 
         AgentTaskEvent completedEvent = AgentTaskEvent.taskCompleted(task.task().getId(), "任务已经完成", 1,
@@ -174,15 +173,16 @@ class ConversationPersistenceIntegrationTests {
         TaskStreamEvent stored = eventStreamService.appendTerminalEvent(task.task().getId(), completedEvent);
 
         assertThat(stored.event().getType()).isEqualTo(completedEvent.getType());
+        assertThat(stored.event().getAnswer()).isEqualTo("任务已经完成");
         StepVerifier.create(eventStreamService.resumeEventsReactive(task.task().getId(), "0-0")
-                .takeUntil(event -> event.event().getType() == AgentTaskEventType.TASK_COMPLETED))
+            .takeUntil(event -> event.event().getType() == AgentTaskEventType.TASK_COMPLETED))
             .expectNextMatches(event -> event.event().getType() == AgentTaskEventType.TASK_COMPLETED)
             .verifyComplete();
     }
 
     @Test
     void shouldKeepProblemOpenWhenTaskHasNoConclusion() {
-        // 1、创建问题排查任务；2、以 NO_CONCLUSION 完成能力说明；
+        // 1、创建问题排查任务；2、以 UNABLE_TO_CONFIRM 完成能力说明；
         // 3、验证当前 Task 完成但 Problem 仍保持原排查阶段。
         UserRequestContext userContext = new UserRequestContext("tenant-outcome", "user-outcome");
         ConversationResponse conversation = conversationManagementService.createConversationReactive(userContext,
@@ -192,14 +192,14 @@ class ConversationPersistenceIntegrationTests {
 
         taskPersistenceService.finishTaskReactive(task, new TaskResult(TaskStatus.COMPLETED.name(),
             "我可以使用只读工具排查线上问题", 2, null, null,
-            TaskOutcome.NO_CONCLUSION.name(), null, null, List.of(), limitationClaims())).block();
+            TaskOutcome.UNABLE_TO_CONFIRM.name(), null, null, List.of(), false)).block();
 
         var problem = conversationMapper.findProblem(task.task().getProblemId(),
             userContext.tenantId(), userContext.userId());
         assertThat(problem.getStatus()).isEqualTo("OPEN");
         assertThat(problem.getCurrentStage()).isEqualTo("INIT");
         assertThat(taskQueryService.getOwnedTaskReactive(userContext, task.task().getId()).block().getOutcome())
-            .isEqualTo(TaskOutcome.NO_CONCLUSION.name());
+            .isEqualTo(TaskOutcome.UNABLE_TO_CONFIRM.name());
     }
 
     @Test
@@ -215,7 +215,7 @@ class ConversationPersistenceIntegrationTests {
 
         taskPersistenceService.finishTaskReactive(waitingTask, new TaskResult(TaskStatus.COMPLETED.name(),
             "请确认生产环境和时间范围", 2, null, null,
-            TaskOutcome.NEED_USER_CONFIRMATION.name(), waitingData, null, List.of(), limitationClaims())).block();
+            TaskOutcome.NEED_USER_CONFIRMATION.name(), waitingData, null, List.of(), false)).block();
 
         var waitingProblem = conversationMapper.findProblem(waitingTask.task().getProblemId(),
             waitingUser.tenantId(), waitingUser.userId());
@@ -233,7 +233,7 @@ class ConversationPersistenceIntegrationTests {
 
         assertThatThrownBy(() -> taskPersistenceService.finishTaskReactive(resolvedTask,
             new TaskResult(TaskStatus.COMPLETED.name(), "最终原因是连接池耗尽", 1, null, null,
-                TaskOutcome.RESOLVED.name(), null, null, List.of(), limitationClaims())).block())
+                TaskOutcome.RESOLVED.name(), null, null, List.of(), false)).block())
             .isInstanceOf(AgentException.class)
             .hasMessageContaining("最终原因尚未通过证据门禁");
     }
@@ -385,8 +385,4 @@ class ConversationPersistenceIntegrationTests {
         assertThat(count).isZero();
     }
 
-    /** 构造不声明事实的限制性断言，供绕过模型主循环的持久化测试使用。 */
-    private List<AnswerClaim> limitationClaims() {
-        return List.of(new AnswerClaim(1, "LIMITATION", "测试任务未提交可验证的排障结论", List.of()));
-    }
 }

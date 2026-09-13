@@ -13,3 +13,6 @@ logs/
 .env
 application-local.yml
 application-local.yaml
+
+# 排障端到端评测运行产物只保存在本地，规则代码和 Case 仍纳入版本管理。
+/eval/排障端到端评测/reports/调试记录/

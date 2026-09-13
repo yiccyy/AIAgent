@@ -1,6 +1,7 @@
 package com.aiagent.agent.conversation.cache;
 
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
+import com.aiagent.agent.conversation.entity.ConversationEventEntity;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -23,6 +24,11 @@ public final class ConversationCacheMessage {
     private final String status;
     private final String content;
     private final boolean includedInContext;
+    /** 事件类型；旧缓存为空时按 role 兼容解析。 */
+    private final String eventType;
+    private final String toolCallId;
+    private final String toolName;
+    private final String toolArgumentsJson;
 
     @JsonCreator
     public ConversationCacheMessage(@JsonProperty("messageId") Long messageId,
@@ -30,7 +36,9 @@ public final class ConversationCacheMessage {
         @JsonProperty("problemId") String problemId,
         @JsonProperty("previousMessageId") Long previousMessageId, @JsonProperty("role") String role,
         @JsonProperty("status") String status, @JsonProperty("content") String content,
-        @JsonProperty("includedInContext") boolean includedInContext) {
+        @JsonProperty("includedInContext") boolean includedInContext,
+        @JsonProperty("eventType") String eventType, @JsonProperty("toolCallId") String toolCallId,
+        @JsonProperty("toolName") String toolName, @JsonProperty("toolArgumentsJson") String toolArgumentsJson) {
         this.messageId = messageId;
         this.sequenceNo = sequenceNo;
         this.taskId = taskId;
@@ -40,6 +48,17 @@ public final class ConversationCacheMessage {
         this.status = status;
         this.content = content;
         this.includedInContext = includedInContext;
+        this.eventType = eventType;
+        this.toolCallId = toolCallId;
+        this.toolName = toolName;
+        this.toolArgumentsJson = toolArgumentsJson;
+    }
+
+    /** 兼容旧 Redis JSON，旧数据没有事件字段。 */
+    public ConversationCacheMessage(Long messageId, long sequenceNo, String taskId, String problemId,
+        Long previousMessageId, String role, String status, String content, boolean includedInContext) {
+        this(messageId, sequenceNo, taskId, problemId, previousMessageId, role, status, content,
+            includedInContext, null, null, null, null);
     }
 
     /** 兼容旧缓存构造方式；旧数据没有问题归属，只允许知识答疑路径继续读取。 */
@@ -56,6 +75,13 @@ public final class ConversationCacheMessage {
             entity.isIncludedInContext());
     }
 
+    /** 将可重放事件转换为 Redis List 元素，保留工具调用与结果关联字段。 */
+    public static ConversationCacheMessage from(ConversationEventEntity event) {
+        return new ConversationCacheMessage(null, event.getSequenceNo(), event.getTaskId(), event.getProblemId(),
+            null, event.getRole(), event.getStatus(), event.getContent(), true, event.getEventType(),
+            event.getToolCallId(), event.getToolName(), event.getToolArgumentsJson());
+    }
+
     @JsonProperty("messageId") public Long messageId() { return messageId; }
     @JsonProperty("sequenceNo") public long sequenceNo() { return sequenceNo; }
     @JsonProperty("taskId") public String taskId() { return taskId; }
@@ -65,4 +91,8 @@ public final class ConversationCacheMessage {
     @JsonProperty("status") public String status() { return status; }
     @JsonProperty("content") public String content() { return content; }
     @JsonProperty("includedInContext") public boolean includedInContext() { return includedInContext; }
+    @JsonProperty("eventType") public String eventType() { return eventType; }
+    @JsonProperty("toolCallId") public String toolCallId() { return toolCallId; }
+    @JsonProperty("toolName") public String toolName() { return toolName; }
+    @JsonProperty("toolArgumentsJson") public String toolArgumentsJson() { return toolArgumentsJson; }
 }

@@ -4,10 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.aiagent.mcp.tool.request.QueryLogToolRequest;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.JsonNode;
 
 /**
  * 验证 Python MockData 的主要查询能力在 Java MCP 服务中可以独立运行。
@@ -18,8 +16,8 @@ class DevopsMockDataServiceTests {
 
     @Test
     void shouldQueryLogsAndTraceDataFromMockDataset() {
-        // 1、按错误级别查询已知排障场景；2、提取 traceId；
-        // 3、继续查询关联应用和完整日志。
+        // 1、按错误级别查询已知排障场景；2、提取 trace_id；
+        // 3、验证单应用查询和完整链路查询使用同一字段。
         QueryLogToolRequest request = new QueryLogToolRequest();
         request.setQuery("log.level = 'ERROR'");
         request.setAppId("main.bangumi.player-gateway");
@@ -31,9 +29,13 @@ class DevopsMockDataServiceTests {
 
         var logs = service.queryLogs(request.getQuery(), request.getAppId(), request.getFromTime(),
             request.getToTime(), request.getEnv(), 1, 50);
-        String traceId = logs.path("data").path("logs").get(0).path("traceId").asText();
+        String traceId = logs.path("data").path("logs").get(0).path("trace_id").asText();
 
         assertThat(logs.path("data").path("total").asInt()).isPositive();
+        assertThat(logs.path("data").path("logs").get(0).has("traceId")).isFalse();
+        var directTraceLogs = service.queryLogs("trace_id = '" + traceId + "'", request.getAppId(),
+            request.getFromTime(), request.getToTime(), request.getEnv(), 1, 50);
+        assertThat(directTraceLogs.path("data").path("total").asInt()).isPositive();
         assertThat(service.queryTraceApps(traceId).path("data").path("appData").size()).isPositive();
         assertThat(service.queryTraceLogs(traceId, List.of(), null).path("data").path("logs").size())
             .isPositive();
@@ -56,39 +58,4 @@ class DevopsMockDataServiceTests {
             .path("data").size()).isPositive();
     }
 
-    @Test
-    void shouldCoverPythonEvaluationTraceCases() {
-        // 1、逐个查询评测 TraceId；2、核对关键证据；3、确认缺失 Trace 返回可解释空结果。
-        Map<String, String> expectedEvidence = Map.ofEntries(
-            Map.entry("pgv3-20260805-catalog-0010", "getOptiTryWatchGroup"),
-            Map.entry("pgv3-20260805-catalog-0046", "downstream_timeout"),
-            Map.entry("pgv3-20260805-s05-m5921", "VIP_PLAY"),
-            Map.entry("pgv3-20260805-s09-m5922", "CAN_WATCH_PAY"),
-            Map.entry("pgv3-20260805-area-cn-mismatch", "AREA_LIMIT"),
-            Map.entry("pgv3-20260805-catalog-0002", "解析失败"),
-            Map.entry("pgv3-20260805-catalog-0005", "getGroupAlgorithm"),
-            Map.entry("pgv3-20260805-catalog-0022", "getCouponInfo"),
-            Map.entry("pgv3-20260805-catalog-0025", "vipDetail"),
-            Map.entry("pgv3-20260805-catalog-0077", "buildDashItemList"),
-            Map.entry("pgv3-20260805-catalog-0092", "TaishanDao"),
-            Map.entry("pgv3-20260805-catalog-0233", "profile timeout"),
-            Map.entry("pgv3-20260805-s17-m5921", "region:HMT"),
-            Map.entry("pgv3-20260805-s21-m5922", "region:HMT"),
-            Map.entry("pgv3-20260805-s29-m5921", "season_type:4"),
-            Map.entry("pgv3-20260805-s45-m5922", "season_type:4"),
-            Map.entry("pgv3-20260805-s06-m5922", "VIP_PLAY"),
-            Map.entry("pgv3-20260805-s33-m5922", "CAN_WATCH_PAY"),
-            Map.entry("pgv3-20260805-s41-m5921", "region:HMT"),
-            Map.entry("pgv3-20260805-s01-m5920", "CAN_WATCH_FREE"));
-        expectedEvidence.forEach((traceId, evidence) -> {
-            JsonNode result = service.queryTraceLogs(traceId, List.of(), null);
-            assertThat(result.path("data").path("logs").size()).as(traceId).isPositive();
-            assertThat(result.path("data").path("logs").toString()).as(traceId).contains(evidence);
-        });
-
-        List<String> missingTraceIds = List.of("pgv3-eval-missing-dev-001", "pgv3-eval-missing-test-001",
-            "view-eval-missing-test-002", "pay-eval-missing-test-003", "follow-eval-missing-test-004");
-        missingTraceIds.forEach(traceId -> assertThat(service.queryTraceLogs(traceId, List.of(), null)
-            .path("data").path("logs").size()).as(traceId).isZero());
-    }
 }

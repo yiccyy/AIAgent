@@ -1,5 +1,6 @@
 package com.aiagent.agent.problem.entity;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import lombok.Data;
 
@@ -28,7 +29,7 @@ public class ProblemEntity {
     private String waitingTaskId;
     private Long waitingProblemVersion;
     private long version;
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
-    private LocalDateTime closedAt;
+    private Instant createdAt;
+    private Instant updatedAt;
+    private Instant closedAt;
 }

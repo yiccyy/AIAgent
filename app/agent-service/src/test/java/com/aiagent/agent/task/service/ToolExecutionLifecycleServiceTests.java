@@ -2,6 +2,7 @@ package com.aiagent.agent.task.service;
 
 import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.config.database.DatabaseOperationExecutor;
+import com.aiagent.agent.config.properties.AppProperties.ToolCallProperties;
 import com.aiagent.agent.conversation.repository.ConversationMapper;
 import com.aiagent.agent.task.entity.AgentTaskEntity;
 import com.aiagent.agent.task.entity.ToolExecutionEntity;
@@ -14,6 +15,9 @@ import com.aiagent.agent.tool.model.ToolErrorType;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
 import com.aiagent.agent.tool.model.ToolResultStatus;
 import com.aiagent.agent.tool.service.ToolResultFormatter;
+import com.aiagent.agent.tool.service.ToolResultSnapshot;
+import com.aiagent.agent.tool.service.ToolResultSnapshotReference;
+import com.aiagent.agent.tool.service.ToolResultSnapshotStore;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -24,7 +28,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
@@ -57,6 +61,9 @@ class ToolExecutionLifecycleServiceTests {
 
     @Mock
     private TransactionStatus transactionStatus;
+
+    @Mock
+    private ToolResultSnapshotStore snapshotStore;
 
     private ToolExecutionLifecycleService lifecycleService;
 
@@ -140,7 +147,7 @@ class ToolExecutionLifecycleServiceTests {
     void shouldCloseUnfinishedExecutionsByExecutionPhase() {
         // 1、收敛尚未开始的 PENDING；2、收敛已经开始的 RUNNING；
         // 3、验证两类记录分别进入可证明的终态。
-        LocalDateTime now = LocalDateTime.now();
+        Instant now = Instant.now();
 
         lifecycleService.completeUnfinishedExecutionsInCurrentTransaction("task-1", now);
 
@@ -162,10 +169,36 @@ class ToolExecutionLifecycleServiceTests {
         when(conversationMapper.completeToolExecution(any())).thenReturn(0);
         when(conversationMapper.findToolExecution("task-1", "call-1")).thenReturn(null);
 
-        lifecycleService.saveCompletedExecutionInCurrentTransaction(task, result, LocalDateTime.now());
+        lifecycleService.saveCompletedExecutionInCurrentTransaction(task, result, Instant.now());
 
         verify(conversationMapper).insertToolExecution(any());
         verifyNoInteractions(databaseOperationExecutor, transactionTemplate);
+    }
+
+    @Test
+    void shouldUseSnapshotStoreForLargeResultAndKeepStoragePathSeparateFromJsonPath() {
+        // 1、设置小结果上限和可用快照引用；2、收敛大工具结果；3、验证只写入外部地址字段。
+        ToolCallProperties properties = new ToolCallProperties();
+        properties.setMaxResultCharacters(1024);
+        ToolResultFormatter formatter = new ToolResultFormatter(new tools.jackson.databind.ObjectMapper(), properties);
+        ToolExecutionLifecycleService service = new ToolExecutionLifecycleService(
+            conversationMapper, databaseOperationExecutor, transactionTemplate, formatter,
+            snapshotStore, properties);
+        when(snapshotStore.save(any(ToolResultSnapshot.class)))
+            .thenReturn(ToolResultSnapshotReference.available("object://tool-results/hash"));
+        when(conversationMapper.completeToolExecution(any())).thenReturn(1);
+        AgentTaskEntity task = new AgentTaskEntity();
+        task.setId("task-1");
+        ToolExecutionResult result = ToolExecutionResult.success("call-large", "large_tool",
+            ToolResultStatus.SUCCESS, ToolResultDescriptionConstants.SUCCESS,
+            new tools.jackson.databind.ObjectMapper().createObjectNode().put("content", "x".repeat(4000)), 1);
+
+        service.saveCompletedExecutionInCurrentTransaction(task, result, Instant.now());
+
+        ArgumentCaptor<ToolExecutionEntity> captor = ArgumentCaptor.forClass(ToolExecutionEntity.class);
+        verify(conversationMapper).completeToolExecution(captor.capture());
+        verify(snapshotStore).save(any(ToolResultSnapshot.class));
+        assertThat(captor.getValue().getResultPath()).isEqualTo("object://tool-results/hash");
     }
 
     /** 1、创建带固定名称的工具调用；2、保留测试指定的调用标识和参数。 */

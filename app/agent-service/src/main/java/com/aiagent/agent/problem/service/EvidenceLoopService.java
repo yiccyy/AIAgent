@@ -18,6 +18,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.time.Instant;
+import java.time.Clock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -41,6 +43,7 @@ public class EvidenceLoopService {
     private final DatabaseOperationExecutor databaseOperationExecutor;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
+    private final Clock clock;
 
     /** 记录模型提出的待验证原因，为后续证据关联和状态更新建立可追踪的原因实体。 */
     public Mono<ObjectNode> recordPossibleReasonReactive(String taskId, String executorId, long executionVersion,
@@ -62,6 +65,7 @@ public class EvidenceLoopService {
             if (task == null) {
                 return rejected("任务不存在、已结束或未绑定 Problem");
             }
+            Instant now = clock.instant();
             String reason = requiredText(arguments, "reason");
             String whyPossible = requiredText(arguments, "whyPossible");
             PossibleReasonEntity entity = new PossibleReasonEntity();
@@ -73,6 +77,8 @@ public class EvidenceLoopService {
             entity.setExcludeConditions(jsonArray(arguments, "excludeConditions"));
             entity.setStatus(PossibleReasonStatus.PROPOSED);
             entity.setCreatedRound(modelRound);
+            entity.setCreatedAt(now);
+            entity.setUpdatedAt(now);
             conversationMapper.insertPossibleReason(entity);
             persistEvent(task, executorId, executionVersion, event(taskId, task.getProblemId(),
                 AgentEventType.REASON_CREATED, AgentEventTargetType.REASON, entity.getId(),
@@ -100,6 +106,7 @@ public class EvidenceLoopService {
             if (task == null) {
                 return rejected("任务不存在、已结束或未绑定 Problem");
             }
+            Instant now = clock.instant();
             String problemId = task.getProblemId();
             Long reasonId = requiredLong(arguments, "reasonId");
             EvidenceRelationType relationType = enumValue(arguments, "relation", EvidenceRelationType.class);
@@ -121,12 +128,15 @@ public class EvidenceLoopService {
                 relation.setRelationType(relationType);
                 relation.setRelationReason(relationReason);
                 relation.setModelRound(modelRound);
+                relation.setCreatedAt(now);
+                relation.setUpdatedAt(now);
                 conversationMapper.upsertReasonEvidenceRelation(relation);
             }
             PossibleReasonStatus nextStatus = calculateStatus(taskId, problemId, reasonId);
             reason.setStatus(nextStatus);
             reason.setFinalRole(null);
             reason.setFinalRank(null);
+            reason.setUpdatedAt(now);
             int changed = conversationMapper.updatePossibleReasonStatus(reason);
             if (changed != 1) {
                 throw new IllegalArgumentException("假设版本已变化，请基于最新状态重新判断");
@@ -158,6 +168,7 @@ public class EvidenceLoopService {
             if (task == null) {
                 return rejected("任务不存在或已经结束，不能记录最终原因");
             }
+            Instant now = clock.instant();
             String problemId = task.getProblemId();
             Long mainReasonId = requiredLong(arguments, "mainReasonId");
             List<Long> relatedReasonIds = optionalLongs(arguments, "relatedReasonIds");
@@ -189,11 +200,13 @@ public class EvidenceLoopService {
                 reason.setStatus(PossibleReasonStatus.FINAL_CANDIDATE);
                 reason.setFinalRole(index == 0 ? FinalReasonRole.MAIN : FinalReasonRole.RELATED);
                 reason.setFinalRank(index + 1);
+                reason.setUpdatedAt(now);
                 if (conversationMapper.updatePossibleReasonStatus(reason) != 1) {
                     throw new IllegalArgumentException("最终原因状态已变化，请重新提交");
                 }
             }
-            if (conversationMapper.updateTaskFinalResult(taskId, confidence.name(), nextStep, unconfirmedItems) != 1) {
+            if (conversationMapper.updateTaskFinalResult(taskId, confidence.name(), nextStep, unconfirmedItems,
+                now) != 1) {
                 throw new IllegalArgumentException("任务已结束，不能再记录最终原因");
             }
             persistEvent(task, executorId, executionVersion, event(taskId, problemId,
@@ -272,6 +285,7 @@ public class EvidenceLoopService {
         event.setTargetId(targetId);
         event.setEventSource(AgentEventSource.HARNESS);
         event.setEventData(data);
+        event.setCreatedAt(clock.instant());
         return event;
     }
 

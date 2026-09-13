@@ -1,9 +1,9 @@
 package com.aiagent.agent.client;
 
+import com.aiagent.agent.observability.HarnessLog;
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import okhttp3.Interceptor;
 import okhttp3.MediaType;
 import okhttp3.Request;
@@ -20,7 +20,6 @@ import tools.jackson.databind.ObjectMapper;
  * 在 OpenAI SDK 解析前修正不规范的流式工具调用片段。
  */
 @RequiredArgsConstructor
-@Slf4j
 public final class OpenAiToolCallStreamInterceptor implements Interceptor {
 
     private static final String CHAT_COMPLETIONS_PATH = "/chat/completions";
@@ -41,8 +40,9 @@ public final class OpenAiToolCallStreamInterceptor implements Interceptor {
         if (responseBody == null || !isChatCompletionStream(chain.request(), responseBody)) {
             return response;
         }
-        log.info("模型 HTTP 响应头到达，path={}，status={}，elapsedMs={}",
-            chain.request().url().encodedPath(), response.code(), elapsedMillis(startedNanos));
+        HarnessLog.event("MODEL_HTTP_HEADERS", null)
+            .field("path", chain.request().url().encodedPath()).field("status", response.code())
+            .field("durationMs", elapsedMillis(startedNanos)).info();
         OpenAiToolCallSseNormalizer normalizer = new OpenAiToolCallSseNormalizer(objectMapper);
         ResponseBody normalizedBody = new NormalizingResponseBody(responseBody, normalizer, System.nanoTime());
         return response.newBuilder().body(normalizedBody).build();
@@ -152,15 +152,16 @@ public final class OpenAiToolCallStreamInterceptor implements Interceptor {
                 return;
             }
             if (firstDataLogged.compareAndSet(false, true)) {
-                log.info("模型原始流首数据到达，elapsedSinceHeadersMs={}", elapsedSinceHeadersMillis());
+                HarnessLog.event("MODEL_RAW_FIRST_CHUNK", null)
+                    .field("durationMs", elapsedSinceHeadersMillis()).info();
             }
             if (containsNonEmptyReasoning(line) && firstReasoningLogged.compareAndSet(false, true)) {
-                log.info("模型原始流首思考片段到达，elapsedSinceHeadersMs={}",
-                    elapsedSinceHeadersMillis());
+                HarnessLog.event("MODEL_RAW_FIRST_REASONING", null)
+                    .field("durationMs", elapsedSinceHeadersMillis()).info();
             }
             if (line.contains("\"tool_calls\"") && firstToolCallLogged.compareAndSet(false, true)) {
-                log.info("模型原始流首工具片段到达，elapsedSinceHeadersMs={}",
-                    elapsedSinceHeadersMillis());
+                HarnessLog.event("MODEL_RAW_FIRST_TOOL", null)
+                    .field("durationMs", elapsedSinceHeadersMillis()).info();
             }
         }
 

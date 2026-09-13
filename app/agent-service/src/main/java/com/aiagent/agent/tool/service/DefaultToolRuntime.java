@@ -2,6 +2,7 @@ package com.aiagent.agent.tool.service;
 
 import com.aiagent.agent.tool.internal.AgentControlToolProvider;
 import com.aiagent.agent.tool.internal.InternalToolCatalog;
+import com.aiagent.agent.tool.internal.ToolResultSnapshotToolProvider;
 import com.aiagent.agent.tool.mcp.service.McpToolService;
 import com.aiagent.agent.tool.mcp.service.McpToolCatalog;
 import com.aiagent.agent.tool.api.ToolRuntime;
@@ -26,6 +27,7 @@ public class DefaultToolRuntime implements ToolRuntime {
 
     private final McpToolService mcpToolService;
     private final AgentControlToolProvider internalToolProvider;
+    private final ToolResultSnapshotToolProvider snapshotToolProvider;
     private final McpToolCatalog mcpToolCatalog;
     private final InternalToolCatalog internalToolCatalog;
 
@@ -37,6 +39,11 @@ public class DefaultToolRuntime implements ToolRuntime {
     @Override
     public List<ToolDefinition> listInternalTools() {
         return internalToolCatalog.listAvailableTools();
+    }
+
+    @Override
+    public List<ToolDefinition> listSnapshotReadTools() {
+        return snapshotToolProvider.getTools();
     }
 
     @Override
@@ -65,6 +72,9 @@ public class DefaultToolRuntime implements ToolRuntime {
     public ToolExecutionResult execute(String taskId, String executorId, long executionVersion, int modelRound,
         PreparedToolExecution execution) {
         if (isInternalTool(execution.toolCall().name())) {
+            if (snapshotToolProvider.isInternalTool(execution.toolCall().name())) {
+                return snapshotToolProvider.runTool(taskId, execution);
+            }
             return internalToolProvider.runTool(taskId, executorId, executionVersion, modelRound, execution);
         }
         return mcpToolService.executeTool(taskId, execution);
@@ -72,7 +82,7 @@ public class DefaultToolRuntime implements ToolRuntime {
 
     @Override
     public boolean isInternalTool(String toolName) {
-        return internalToolProvider.isInternalTool(toolName);
+        return internalToolProvider.isInternalTool(toolName) || snapshotToolProvider.isInternalTool(toolName);
     }
 
     /** 创建内部工具计划，使其与外部工具共享生命周期和批次执行模型。 */

@@ -1,6 +1,6 @@
 package com.aiagent.agent.task.entity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.Data;
 
 /**
@@ -15,5 +15,5 @@ public class AnswerClaimEntity {
     private int claimNo;
     private String claimType;
     private String claimText;
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 }

@@ -17,7 +17,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class CurrentTimeTool implements McpToolHandler<CurrentTimeToolRequest> {
 
-    private static final String DEFAULT_TIME_ZONE = "Asia/Shanghai";
     private static final String TOOL_NAME = "getCurrentTime";
     private static final String TOOL_DESCRIPTION =
         "获取指定时区的当前服务端时间，为排障查询提供绝对时间基准";
@@ -53,9 +52,9 @@ public class CurrentTimeTool implements McpToolHandler<CurrentTimeToolRequest> {
             "description", ToolResultConstants.EXECUTION_SUCCEEDED, "result", result);
     }
 
-    /** 未传时区时使用项目默认时区，无效时区必须明确拒绝，避免生成错误查询窗口。 */
+    /** 未传时区时使用服务端系统时区，无效时区必须明确拒绝，避免生成错误查询窗口。 */
     private ZoneId readZoneId(Object value) {
-        String timeZone = value == null ? DEFAULT_TIME_ZONE : String.valueOf(value).trim();
+        String timeZone = value == null ? ZoneId.systemDefault().getId() : String.valueOf(value).trim();
         if (timeZone.isEmpty()) {
             throw new IllegalArgumentException("timeZone 不能为空");
         }

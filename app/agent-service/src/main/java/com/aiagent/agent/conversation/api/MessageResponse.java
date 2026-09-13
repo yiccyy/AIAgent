@@ -3,7 +3,7 @@ package com.aiagent.agent.conversation.api;
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 
@@ -22,12 +22,12 @@ public final class MessageResponse {
     private final String role;
     private final String status;
     private final String content;
-    private final LocalDateTime createdAt;
-    private final LocalDateTime completedAt;
+    private final Instant createdAt;
+    private final Instant completedAt;
 
     public MessageResponse(Long id, long sequenceNo, String taskId, String problemId, Long previousMessageId,
         String role,
-        String status, String content, LocalDateTime createdAt, LocalDateTime completedAt) {
+        String status, String content, Instant createdAt, Instant completedAt) {
         this.id = id;
         this.sequenceNo = sequenceNo;
         this.taskId = taskId;
@@ -63,6 +63,6 @@ public final class MessageResponse {
     @JsonProperty("role") public String role() { return role; }
     @JsonProperty("status") public String status() { return status; }
     @JsonProperty("content") public String content() { return content; }
-    @JsonProperty("createdAt") public LocalDateTime createdAt() { return createdAt; }
-    @JsonProperty("completedAt") public LocalDateTime completedAt() { return completedAt; }
+    @JsonProperty("createdAt") public Instant createdAt() { return createdAt; }
+    @JsonProperty("completedAt") public Instant completedAt() { return completedAt; }
 }

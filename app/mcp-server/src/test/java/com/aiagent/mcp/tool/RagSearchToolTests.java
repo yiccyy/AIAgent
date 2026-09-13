@@ -24,13 +24,12 @@ class RagSearchToolTests {
         // 1、模拟 RAG 明确返回空 items；2、执行工具适配；
         // 3、验证无数据不是失败也不是 null。
         RagServiceClient client = mock(RagServiceClient.class);
-        when(client.search("问题", "kb-1", 3)).thenReturn(
-            objectMapper.readTree("{\"query\":\"问题\",\"knowledgeBaseId\":\"kb-1\",\"items\":[]}"));
+        when(client.search("问题", 3)).thenReturn(
+            objectMapper.readTree("{\"query\":\"问题\",\"knowledgeBaseId\":\"service-description\",\"items\":[]}"));
         RagSearchTool tool = new RagSearchTool(client);
 
         RagSearchToolRequest request = new RagSearchToolRequest();
         request.setQuery("问题");
-        request.setKnowledgeBaseId("kb-1");
         request.setTopK(3);
 
         Map<String, Object> envelope = tool.execute(request);
@@ -38,5 +37,24 @@ class RagSearchToolTests {
         assertThat(envelope).containsEntry("status", ToolResultConstants.SUCCESS_NO_DATA)
             .containsEntry("description", ToolResultConstants.NO_DATA);
         assertThat(envelope.get("result")).isEqualTo(Map.of());
+    }
+
+    @Test
+    void shouldHideKnowledgeBaseIdFromToolResult() throws Exception {
+        // 1、模拟带知识库标识的检索结果；2、执行工具适配；3、确认内部路由字段不会回填模型上下文。
+        RagServiceClient client = mock(RagServiceClient.class);
+        when(client.search("问题", 3)).thenReturn(objectMapper.readTree(
+            "{\"query\":\"问题\",\"knowledgeBaseId\":\"service-description\","
+                + "\"items\":[{\"content\":\"资料\"}]}"));
+        RagSearchTool tool = new RagSearchTool(client);
+
+        RagSearchToolRequest request = new RagSearchToolRequest();
+        request.setQuery("问题");
+        request.setTopK(3);
+
+        Map<String, Object> envelope = tool.execute(request);
+
+        assertThat(envelope.get("result").toString()).doesNotContain("knowledgeBaseId");
+        assertThat(envelope.get("result").toString()).contains("资料");
     }
 }

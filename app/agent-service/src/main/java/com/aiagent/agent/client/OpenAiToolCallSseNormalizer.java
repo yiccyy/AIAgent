@@ -1,10 +1,10 @@
 package com.aiagent.agent.client;
 
+import com.aiagent.agent.observability.HarnessLog;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -13,7 +13,6 @@ import tools.jackson.databind.node.ObjectNode;
  * 归一化 OpenAI 兼容接口的流式工具调用片段。
  */
 @RequiredArgsConstructor
-@Slf4j
 final class OpenAiToolCallSseNormalizer {
 
     private static final String SSE_DATA_PREFIX = "data:";
@@ -57,9 +56,10 @@ final class OpenAiToolCallSseNormalizer {
         if (!usageNode.isObject() || !usageLogged.compareAndSet(false, true)) {
             return;
         }
-        log.info("模型原始真实用量，usageSource=RAW_SSE，promptTokens={}，completionTokens={}，totalTokens={}",
-            usageNode.path("prompt_tokens").asInt(0), usageNode.path("completion_tokens").asInt(0),
-            usageNode.path("total_tokens").asInt(0));
+        HarnessLog.event("MODEL_USAGE_RAW_SSE", null).field("usageSource", "RAW_SSE")
+            .field("promptTokens", usageNode.path("prompt_tokens").asInt(0))
+            .field("completionTokens", usageNode.path("completion_tokens").asInt(0))
+            .field("totalTokens", usageNode.path("total_tokens").asInt(0)).info();
     }
 
     /** 在多个模型候选中定位工具调用续传片段，保证每个片段归属稳定。

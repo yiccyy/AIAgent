@@ -2,6 +2,7 @@ package com.aiagent.agent.task.service;
 
 import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.config.database.DatabaseOperationExecutor;
+import com.aiagent.agent.config.properties.AppProperties.ToolCallProperties;
 import com.aiagent.agent.conversation.repository.ConversationMapper;
 import com.aiagent.agent.task.entity.AgentEventEntity;
 import com.aiagent.agent.task.entity.AgentTaskEntity;
@@ -15,16 +16,22 @@ import com.aiagent.agent.tool.model.ToolErrorType;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
 import com.aiagent.agent.tool.model.ToolResultStatus;
 import com.aiagent.agent.tool.service.ToolResultFormatter;
+import com.aiagent.agent.tool.service.ToolResultSnapshot;
+import com.aiagent.agent.tool.service.ToolResultSnapshotReference;
+import com.aiagent.agent.tool.service.ToolResultSnapshotStore;
+import com.aiagent.agent.tool.service.DefaultToolResultSnapshotStore;
 
-import java.time.LocalDateTime;
+import java.time.Clock;
+import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.Objects;
 import java.util.HexFormat;
-import lombok.RequiredArgsConstructor;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import reactor.core.publisher.Mono;
@@ -40,13 +47,47 @@ import reactor.core.publisher.Mono;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ToolExecutionLifecycleService {
 
     private final ConversationMapper conversationMapper;
     private final DatabaseOperationExecutor databaseOperationExecutor;
     private final TransactionTemplate transactionTemplate;
     private final ToolResultFormatter toolResultFormatter;
+    private final Clock clock;
+    private final ToolResultSnapshotStore snapshotStore;
+    private final ToolCallProperties toolCallProperties;
+
+    /** 使用生产快照实现和结果长度配置创建工具生命周期服务。 */
+    @Autowired
+    public ToolExecutionLifecycleService(ConversationMapper conversationMapper,
+        DatabaseOperationExecutor databaseOperationExecutor, TransactionTemplate transactionTemplate,
+        ToolResultFormatter toolResultFormatter, ToolResultSnapshotStore snapshotStore,
+        ToolCallProperties toolCallProperties, Clock clock) {
+        this.conversationMapper = conversationMapper;
+        this.databaseOperationExecutor = databaseOperationExecutor;
+        this.transactionTemplate = transactionTemplate;
+        this.toolResultFormatter = toolResultFormatter;
+        this.snapshotStore = snapshotStore;
+        this.toolCallProperties = toolCallProperties;
+        this.clock = clock;
+    }
+
+    /** 兼容自定义快照存储的测试构造方式，并统一使用 UTC 系统时钟。 */
+    public ToolExecutionLifecycleService(ConversationMapper conversationMapper,
+        DatabaseOperationExecutor databaseOperationExecutor, TransactionTemplate transactionTemplate,
+        ToolResultFormatter toolResultFormatter, ToolResultSnapshotStore snapshotStore,
+        ToolCallProperties toolCallProperties) {
+        this(conversationMapper, databaseOperationExecutor, transactionTemplate, toolResultFormatter,
+            snapshotStore, toolCallProperties, Clock.systemUTC());
+    }
+
+    /** 使用默认快照存储实现创建测试服务，保持现有单元测试构造方式。 */
+    public ToolExecutionLifecycleService(ConversationMapper conversationMapper,
+        DatabaseOperationExecutor databaseOperationExecutor, TransactionTemplate transactionTemplate,
+        ToolResultFormatter toolResultFormatter) {
+        this(conversationMapper, databaseOperationExecutor, transactionTemplate, toolResultFormatter,
+            new DefaultToolResultSnapshotStore(), new ToolCallProperties(), Clock.systemUTC());
+    }
 
     /** 在工具执行前记录完整批次，保证每个模型调用都有可追踪的生命周期起点。 */
     public Mono<Void> createPendingExecutionsReactive(String taskId, List<PreparedToolExecution> executions) {
@@ -122,6 +163,18 @@ public class ToolExecutionLifecycleService {
         });
     }
 
+    /** 保存工具终态并返回大结果快照 key，供模型预览附带只读回读入口。 */
+    public String completeExecutionAndGetSnapshotKey(String taskId, String executorId, long executionVersion,
+        ToolExecutionResult result) {
+        AtomicReference<String> snapshotKey = new AtomicReference<>();
+        databaseOperationExecutor.execute(() -> {
+            transactionTemplate.executeWithoutResult(status -> snapshotKey.set(
+                completeExecutionInTransaction(taskId, executorId, executionVersion, result)));
+            return true;
+        });
+        return snapshotKey.get();
+    }
+
     /** 在已有事务中创建本轮全部 PENDING 记录；这里只做数据库操作，不启动新事务。 */
     private void createPendingExecutionsInTransaction(String taskId, String executorId, long executionVersion,
         List<PreparedToolExecution> executions) {
@@ -140,7 +193,7 @@ public class ToolExecutionLifecycleService {
     private void markRunningInTransaction(String taskId, String executorId, long executionVersion, String toolCallId) {
         AgentTaskEntity task = executorId == null ? legacyTask(taskId)
             : lockAndValidateTask(taskId, executorId, executionVersion);
-        int changed = conversationMapper.markToolExecutionRunning(taskId, toolCallId, LocalDateTime.now());
+        int changed = conversationMapper.markToolExecutionRunning(taskId, toolCallId, clock.instant());
         if (changed != 1) {
             throw AgentException.conflict("工具执行状态已经变化，拒绝重复执行");
         }
@@ -149,17 +202,18 @@ public class ToolExecutionLifecycleService {
     }
 
     /** 在已有事务中保存工具终态；迟到结果只记录日志，不覆盖已收敛状态。 */
-    private void completeExecutionInTransaction(String taskId, String executorId, long executionVersion,
+    private String completeExecutionInTransaction(String taskId, String executorId, long executionVersion,
         ToolExecutionResult result) {
         AgentTaskEntity task = executorId == null ? legacyTask(taskId)
             : lockAndValidateTask(taskId, executorId, executionVersion);
-        completeExecutionInTransaction(task, executorId, executionVersion, result, LocalDateTime.now(), true);
+        return completeExecutionInTransaction(task, executorId, executionVersion, result, clock.instant(), true);
     }
 
     /** 在指定事务中完成工具记录；只有正常执行路径才追加工具完成事件。 */
-    private void completeExecutionInTransaction(AgentTaskEntity task, String executorId,
-        long executionVersion, ToolExecutionResult result, LocalDateTime now, boolean publishEvent) {
-        ToolExecutionEntity entity = createCompletedEntity(task, result, now);
+    private String completeExecutionInTransaction(AgentTaskEntity task, String executorId,
+        long executionVersion, ToolExecutionResult result, Instant now, boolean publishEvent) {
+        ToolExecutionCompletion completion = createCompletedEntity(task, result, now);
+        ToolExecutionEntity entity = completion.entity();
         int changed = conversationMapper.completeToolExecution(entity);
         if (changed == 0) {
             if (!publishEvent) {
@@ -170,21 +224,22 @@ public class ToolExecutionLifecycleService {
                     // 补写完整终态记录。
                     conversationMapper.insertToolExecution(entity);
                 }
-                return;
+                return completion.snapshotKey();
             }
             log.warn("工具生命周期已由任务终态收敛，忽略迟到结果，taskId={}，toolCallId={}",
                 task.getId(), result.getToolCallId());
-            return;
+            return completion.snapshotKey();
         }
         if (publishEvent) {
             persistEvent(task, event(task.getId(), task.getProblemId(), eventType(result), null,
                 "{\"toolCallId\":\"" + result.getToolCallId() + "\"}"), executorId, executionVersion);
         }
+        return completion.snapshotKey();
     }
 
     /** 在任务最终收尾事务中补齐工具结果，不启动新事务，不调用外部工具。 */
     void saveCompletedExecutionInCurrentTransaction(AgentTaskEntity task, ToolExecutionResult result,
-        LocalDateTime now) {
+        Instant now) {
         completeExecutionInTransaction(task, null, 0, result, now, false);
     }
 
@@ -195,7 +250,7 @@ public class ToolExecutionLifecycleService {
      * 2、把已经进入执行阶段的 RUNNING 标记为 UNKNOWN；
      * 3、两次更新复用任务收尾事务，避免收敛期间被旧实例继续推进。</p>
      */
-    void completeUnfinishedExecutionsInCurrentTransaction(String taskId, LocalDateTime now) {
+    void completeUnfinishedExecutionsInCurrentTransaction(String taskId, Instant now) {
         conversationMapper.completePendingToolExecutions(taskId,
             ToolExecutionLifecycleStatus.CANCELLED.name(), null, "任务结束时工具尚未开始执行", now);
         conversationMapper.completeRunningToolExecutions(taskId,
@@ -208,7 +263,7 @@ public class ToolExecutionLifecycleService {
      * 工具定义哈希。
      */
     private ToolExecutionEntity createPendingEntity(AgentTaskEntity task, PreparedToolExecution execution) {
-        LocalDateTime now = LocalDateTime.now();
+        Instant now = clock.instant();
         ToolExecutionEntity entity = new ToolExecutionEntity();
         entity.setTaskId(task.getId());
         entity.setProblemId(task.getProblemId());
@@ -224,8 +279,8 @@ public class ToolExecutionLifecycleService {
     }
 
     /** 将统一工具结果转换为数据库审计记录，并保存模型可见结果和实际终态。 */
-    private ToolExecutionEntity createCompletedEntity(AgentTaskEntity task, ToolExecutionResult result,
-        LocalDateTime now) {
+    private ToolExecutionCompletion createCompletedEntity(AgentTaskEntity task, ToolExecutionResult result,
+        Instant now) {
         ToolExecutionEntity entity = new ToolExecutionEntity();
         entity.setTaskId(task.getId());
         entity.setProblemId(task.getProblemId());
@@ -234,9 +289,10 @@ public class ToolExecutionLifecycleService {
         entity.setArgumentsJson(result.getArgumentsJson());
         entity.setResultSentToModel(toolResultFormatter.formatForModel(result));
         String rawResult = result.getResult() == null ? "null" : result.getResult().toString();
-        entity.setResultPath("$.result");
         entity.setResultHash(sha256(rawResult));
         entity.setResultSize((long) rawResult.getBytes(StandardCharsets.UTF_8).length);
+        String snapshotKey = saveLargeResultSnapshot(task.getId(), result, rawResult, entity.getResultHash());
+        entity.setResultPath(snapshotKey);
         entity.setQueryTimezone(task.getQueryTimezone());
         entity.setQueryStartAt(task.getQueryStartAt());
         entity.setQueryEndAt(task.getQueryEndAt());
@@ -251,7 +307,40 @@ public class ToolExecutionLifecycleService {
         entity.setStartedAt(now.minusNanos(result.getDurationMillis() * 1_000_000L));
         entity.setCompletedAt(now);
         entity.setUpdatedAt(now);
-        return entity;
+        return new ToolExecutionCompletion(entity, snapshotKey);
+    }
+
+    /** 大结果只预留外部存储位置 */
+    private String saveLargeResultSnapshot(String taskId, ToolExecutionResult result, String rawResult,
+        String contentHash) {
+        if (result.getResult() == null
+            || rawResult.codePointCount(0, rawResult.length()) <= toolCallProperties.getMaxResultCharacters()) {
+            return null;
+        }
+        long sizeBytes = rawResult.getBytes(StandardCharsets.UTF_8).length;
+        ToolResultSnapshot snapshot = new ToolResultSnapshot(taskId, result, rawResult, contentHash, sizeBytes);
+        ToolResultSnapshotReference reference = snapshotStore.save(snapshot);
+        return reference.available() ? reference.storageKey() : null;
+    }
+
+    /** 将工具生命周期实体和快照 key 作为同一事务结果返回，避免重复写入快照。 */
+    private static final class ToolExecutionCompletion {
+
+        private final ToolExecutionEntity entity;
+        private final String snapshotKey;
+
+        private ToolExecutionCompletion(ToolExecutionEntity entity, String snapshotKey) {
+            this.entity = entity;
+            this.snapshotKey = snapshotKey;
+        }
+
+        private ToolExecutionEntity entity() {
+            return entity;
+        }
+
+        private String snapshotKey() {
+            return snapshotKey;
+        }
     }
 
     /** 1、使用工具原始结构化结果计算摘要；2、避免把模型解释当成事实哈希。 */
@@ -319,6 +408,7 @@ public class ToolExecutionLifecycleService {
         event.setTargetId(targetId);
         event.setEventSource(AgentEventSource.WORKER);
         event.setEventData(data);
+        event.setCreatedAt(clock.instant());
         return event;
     }
 

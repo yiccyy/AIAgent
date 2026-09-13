@@ -5,6 +5,7 @@ import com.aiagent.agent.tool.model.ToolDefinition;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,10 +22,14 @@ public final class McpToolRegistrySnapshot {
     /** 本快照完成 MCP 工具列表读取并通过完整校验的时间。 */
     private final Instant refreshedAt;
 
-    /** 创建步骤：1、复制不可变工具列表；2、建立名称索引；3、记录成功刷新时间。 */
+    /** 创建步骤：1、按名称固定工具顺序；2、复制不可变工具列表；3、建立名称索引。 */
     public McpToolRegistrySnapshot(List<McpToolEntry> entries, Instant refreshedAt) {
-        this.tools = entries.stream().map(McpToolEntry::definition).toList();
-        this.toolsByName = buildToolIndex(entries);
+        List<McpToolEntry> orderedEntries = entries.stream()
+            .sorted(Comparator.comparing(entry -> entry.definition().name()))
+            .toList();
+        // MCP 服务返回顺序可能变化；固定顺序才能让工具定义形成稳定的模型输入前缀。
+        this.tools = orderedEntries.stream().map(McpToolEntry::definition).toList();
+        this.toolsByName = buildToolIndex(orderedEntries);
         this.refreshedAt = refreshedAt;
     }
 

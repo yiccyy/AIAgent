@@ -54,6 +54,10 @@ public class AppProperties {
         @NotBlank
         private String baseUrl = "http://localhost:8201";
 
+        /** 知识答疑使用的知识库，当前与入口定位共用 service-description。 */
+        @NotBlank
+        private String knowledgeBaseId = "service-description";
+
         /** 调用 rag-service 的单请求超时时间。 */
         @NotNull
         private Duration requestTimeout = Duration.ofSeconds(5);

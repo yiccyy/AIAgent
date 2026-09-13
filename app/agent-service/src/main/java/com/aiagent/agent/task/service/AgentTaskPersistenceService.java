@@ -12,6 +12,7 @@ import com.aiagent.agent.conversation.enums.ConversationStatus;
 import com.aiagent.agent.conversation.enums.MessageRole;
 import com.aiagent.agent.conversation.enums.MessageStatus;
 import com.aiagent.agent.conversation.repository.ConversationMapper;
+import com.aiagent.agent.conversation.service.ConversationEventPersistenceService;
 import com.aiagent.agent.problem.entity.ProblemEntity;
 import com.aiagent.agent.problem.enums.ProblemAction;
 import com.aiagent.agent.problem.enums.ProblemStage;
@@ -22,12 +23,13 @@ import com.aiagent.agent.task.enums.TaskOutcome;
 import com.aiagent.agent.task.enums.TaskStatus;
 import com.aiagent.agent.task.model.TaskResult;
 import com.aiagent.agent.task.model.TaskStartResult;
-import com.aiagent.agent.task.model.AnswerClaim;
-import com.aiagent.agent.task.entity.AnswerClaimEntity;
+import com.aiagent.agent.observability.HarnessLog;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.DateTimeException;
 import java.time.ZoneId;
@@ -38,6 +40,8 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import reactor.core.publisher.Mono;
 
 /**
@@ -58,6 +62,11 @@ public class AgentTaskPersistenceService {
     private final AgentPromptProperties promptProperties;
     private final AgentTaskProperties taskProperties;
     private final ToolExecutionLifecycleService toolExecutionLifecycleService;
+    private final Clock clock;
+
+    /** 可选注入以兼容旧测试和历史数据库迁移；生产环境必须启用事件事务写入。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ConversationEventPersistenceService conversationEventPersistenceService;
 
     /**
      * 创建任务及其用户、助手消息占位，保证同一幂等请求不会重复启动 Agent。
@@ -105,8 +114,9 @@ public class AgentTaskPersistenceService {
     public Mono<Void> requestCancellationReactive(UserRequestContext userContext, String taskId) {
         return databaseOperationExecutor.executeReactive(() -> {
             int changed = conversationMapper.requestTaskCancellation(taskId, userContext.tenantId(),
-                userContext.userId(), LocalDateTime.now());
+                userContext.userId(), clock.instant());
             requireSingleChange(changed, "任务不存在或已经结束");
+            HarnessLog.event("TASK_CANCEL_REQUESTED", taskId).info();
             return true;
         }).then();
     }
@@ -115,7 +125,7 @@ public class AgentTaskPersistenceService {
     public void requestCancellation(UserRequestContext userContext, String taskId) {
         databaseOperationExecutor.execute(() -> {
             int changed = conversationMapper.requestTaskCancellation(taskId, userContext.tenantId(),
-                userContext.userId(), LocalDateTime.now());
+                userContext.userId(), clock.instant());
             requireSingleChange(changed, "任务不存在或已经结束");
             return true;
         });
@@ -124,7 +134,7 @@ public class AgentTaskPersistenceService {
     /** 1、计算新的心跳失效时间；2、只更新正在执行的任务。 */
     public Mono<Boolean> refreshTaskHeartbeatReactive(String taskId) {
         return databaseOperationExecutor.executeReactive(() -> {
-            LocalDateTime now = LocalDateTime.now();
+            Instant now = clock.instant();
             return conversationMapper.refreshTaskHeartbeat(taskId,
                 now.plus(taskProperties.getHeartbeatTimeout()), now) == 1;
         });
@@ -139,7 +149,7 @@ public class AgentTaskPersistenceService {
      */
     public Mono<Boolean> tryGetTaskExecutionPermissionReactive(String taskId, String executorId) {
         return databaseOperationExecutor.executeReactive(() -> {
-            LocalDateTime now = LocalDateTime.now();
+            Instant now = clock.instant();
             return conversationMapper.tryGetTaskExecutionPermission(taskId, executorId,
                 now.plus(taskProperties.getHeartbeatTimeout()), now) == 1;
         });
@@ -148,7 +158,7 @@ public class AgentTaskPersistenceService {
     /** 取得任务执行权，防止多实例同时调用同一任务。 */
     public boolean tryGetTaskExecutionPermission(String taskId, String executorId) {
         return databaseOperationExecutor.execute(() -> {
-            LocalDateTime now = LocalDateTime.now();
+            Instant now = clock.instant();
             return conversationMapper.tryGetTaskExecutionPermission(taskId, executorId,
                 now.plus(taskProperties.getHeartbeatTimeout()), now) == 1;
         });
@@ -157,7 +167,7 @@ public class AgentTaskPersistenceService {
     /** 1、携带实例和执行版本；2、执行权失效时返回 false，阻止旧实例继续运行。 */
     public Mono<Boolean> refreshTaskExecutionReactive(String taskId, String executorId, long executionVersion) {
         return databaseOperationExecutor.executeReactive(() -> {
-            LocalDateTime now = LocalDateTime.now();
+            Instant now = clock.instant();
             return conversationMapper.refreshTaskExecution(taskId, executorId, executionVersion,
                 now.plus(taskProperties.getHeartbeatTimeout()), now) == 1;
         });
@@ -166,7 +176,7 @@ public class AgentTaskPersistenceService {
     /** 刷新任务执行权，返回 false 表示当前实例已失去继续写入资格。 */
     public boolean refreshTaskExecution(String taskId, String executorId, long executionVersion) {
         return databaseOperationExecutor.execute(() -> {
-            LocalDateTime now = LocalDateTime.now();
+            Instant now = clock.instant();
             return conversationMapper.refreshTaskExecution(taskId, executorId, executionVersion,
                 now.plus(taskProperties.getHeartbeatTimeout()), now) == 1;
         });
@@ -261,10 +271,10 @@ public class AgentTaskPersistenceService {
         if (task == null || !TaskStatus.RUNNING.name().equals(task.getStatus())) {
             return false;
         }
-        LocalDateTime deadline = effectiveExecutionDeadline(task);
+        Instant deadline = effectiveExecutionDeadline(task);
         // 运行中任务没有任何截止时间时无法证明仍持有执行权，必须进入失联收口，
         // 避免永久 RUNNING。
-        return deadline == null || deadline.isBefore(LocalDateTime.now());
+        return deadline == null || deadline.isBefore(clock.instant());
     }
 
     /**
@@ -276,9 +286,9 @@ public class AgentTaskPersistenceService {
      * 取更早时间是因为旧数据或部分更新可能只改变其中一个字段，
      * 取更早时间可以避免已失联任务被错误地继续保留在 RUNNING 状态。
      */
-    private LocalDateTime effectiveExecutionDeadline(AgentTaskEntity task) {
-        LocalDateTime executionDeadline = task.getExecutionDeadlineAt();
-        LocalDateTime heartbeatDeadline = task.getHeartbeatDeadlineAt();
+    private Instant effectiveExecutionDeadline(AgentTaskEntity task) {
+        Instant executionDeadline = task.getExecutionDeadlineAt();
+        Instant heartbeatDeadline = task.getHeartbeatDeadlineAt();
         if (executionDeadline == null) {
             return heartbeatDeadline;
         }
@@ -299,7 +309,7 @@ public class AgentTaskPersistenceService {
         validateCurrentProblem(conversation, request.currentProblemId());
         validatePreviousAssistantMessage(conversationId, request.previousAssistantMessageId());
         String taskId = UUID.randomUUID().toString();
-        LocalDateTime now = LocalDateTime.now();
+        Instant now = clock.instant();
         ProblemEntity problem = prepareProblem(userContext, conversation, request.content(),
             request.problemAction(), now);
         activateTask(conversation, taskId, problem == null ? null : problem.getId(), request.content(), now);
@@ -312,7 +322,7 @@ public class AgentTaskPersistenceService {
     /** 1、写入三条基础消息；2、写入任务；3、返回后续执行所需数据。 */
     private TaskStartResult insertTaskAndMessages(UserRequestContext userContext,
         ConversationEntity conversation, ProblemEntity problem, CreateTaskRequest request, String idempotencyKey,
-        String taskId, String systemPrompt, LocalDateTime now) {
+        String taskId, String systemPrompt, Instant now) {
         String conversationId = conversation.getId();
         String problemId = problem == null ? null : problem.getId();
         ConversationMessageEntity systemMessage = insertCompletedMessage(conversationId, problemId,
@@ -326,13 +336,18 @@ public class AgentTaskPersistenceService {
         AgentTaskEntity task = insertTask(userContext, conversationId,
             problem == null ? null : problem.getId(), idempotencyKey,
             taskId, userMessage.getId(), assistantMessage.getId(), request, systemPrompt, now);
+        if (conversationEventPersistenceService != null) {
+            conversationEventPersistenceService.appendUserEventInCurrentTransaction(task, userMessage.getContent());
+        }
+        logAfterCommit(HarnessLog.event("TASK_CREATED", taskId).field("conversationId", conversationId)
+            .field("mode", conversation.getMode()), false);
         return TaskStartResult.created(task, ConversationMode.valueOf(conversation.getMode()),
             systemMessage, userMessage, assistantMessage);
     }
 
     /**
      * 收敛步骤：1、锁定任务并校验执行权；2、收敛工具和 Problem；
-     * 3、完成消息、任务和会话标记，全部在一个事务内提交。
+     * 3、完成消息、任务和会话标记；4、提交成功后打印终态，避免回滚被误统计为完成。
      */
     private boolean finishTaskInTransaction(TaskStartResult taskStartResult, TaskResult taskResult,
         boolean checkExecutor) {
@@ -343,11 +358,16 @@ public class AgentTaskPersistenceService {
         }
         validateFinishAuthority(task, currentTask, checkExecutor);
         validateTaskOutcome(currentTask, taskResult);
-        LocalDateTime now = LocalDateTime.now();
+        Instant now = clock.instant();
         taskResult.toolExecutions().forEach(result ->
             toolExecutionLifecycleService.saveCompletedExecutionInCurrentTransaction(currentTask, result, now));
         toolExecutionLifecycleService.completeUnfinishedExecutionsInCurrentTransaction(currentTask.getId(), now);
-        persistAnswerClaims(currentTask, taskResult.answerClaims(), now);
+        if (conversationEventPersistenceService != null) {
+            String userContent = taskStartResult.userMessage() == null
+                ? "" : taskStartResult.userMessage().getContent();
+            conversationEventPersistenceService.appendTaskEventsInCurrentTransaction(currentTask, userContent,
+                taskResult.toolExecutions(), taskResult.assistantContent(), taskResult.status());
+        }
         updateProblemAfterTask(currentTask, taskResult, now);
         boolean succeeded = TaskStatus.COMPLETED.name().equals(taskResult.status());
         conversationMapper.updateUserMessageContextUsage(currentTask.getUserMessageId(), currentTask.getId(),
@@ -356,13 +376,40 @@ public class AgentTaskPersistenceService {
             taskResult.assistantContent(), toMessageStatus(taskResult.status()), succeeded, now);
         completeTask(currentTask, taskResult, checkExecutor, now);
         conversationMapper.clearActiveTask(currentTask.getConversationId(), currentTask.getId(), now);
+        logTaskFinished(currentTask, taskResult, now);
         return true;
+    }
+
+    /** 注册已提交终态的摘要，覆盖正常结束、启动失败、取消和失联收尾。 */
+    private void logTaskFinished(AgentTaskEntity task, TaskResult result, Instant completedAt) {
+        long durationMs = task.getStartedAt() == null ? -1
+            : Math.max(0, java.time.Duration.between(task.getStartedAt(), completedAt).toMillis());
+        HarnessLog.Entry event = HarnessLog.event("TASK_FINISHED", task.getId())
+            .field("conversationId", task.getConversationId()).field("status", result.status())
+            .field("outcome", result.outcome()).field("errorCode", result.errorCode())
+            .field("stopReason", result.stopReason()).field("durationMs", durationMs)
+            .field("modelRequestCount", result.modelRequestCount());
+        logAfterCommit(event, !TaskStatus.COMPLETED.name().equals(result.status()));
+    }
+
+    /** 只在真实事务提交之后打印成功写入的事实；回滚时不会执行此回调。 */
+    private void logAfterCommit(HarnessLog.Entry event, boolean warning) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                if (warning) {
+                    event.warn();
+                } else {
+                    event.info();
+                }
+            }
+        });
     }
 
     /**
      * 在持久化边界再次校验任务结果，防止调用方绕过 AgentLoop 直接改变 Problem 状态。
      * 执行步骤：1、完成任务必须携带合法结果；2、等待确认必须携带等待数据；
-     * 3、排查回答必须包含经过 Harness 校验的断言；4、非完成任务不得携带业务结果。
+     * 3、RESOLVED 必须有通过证据门禁的最终原因；4、非完成任务不得携带业务结果。
      */
     private void validateTaskOutcome(AgentTaskEntity task, TaskResult result) {
         boolean completed = TaskStatus.COMPLETED.name().equals(result.status());
@@ -382,37 +429,12 @@ public class AgentTaskPersistenceService {
             && (result.waitingData() == null || result.waitingData().isBlank())) {
             throw AgentException.conflict("等待用户确认的任务缺少等待数据");
         }
-        if (task.getProblemId() != null && result.answerClaims().isEmpty()) {
-            throw AgentException.conflict("问题排查完成结果缺少经过证据校验的回答断言");
+        if (result.chatResponse() && outcome != TaskOutcome.CONTINUE) {
+            throw AgentException.conflict("闲聊响应只能以 CONTINUE 结果完成");
         }
         if (outcome == TaskOutcome.RESOLVED
             && !conversationMapper.hasAcceptedFinalReason(task.getId())) {
             throw AgentException.conflict("最终原因尚未通过证据门禁，不能解决 Problem");
-        }
-    }
-
-    /** 1、写入回答断言；2、写入每条断言引用的证据关系；
-     * 3、与任务终态共用同一事务。 */
-    private void persistAnswerClaims(AgentTaskEntity task, List<AnswerClaim> claims, LocalDateTime now) {
-        if (claims == null || claims.isEmpty()) {
-            return;
-        }
-        if (task.getProblemId() == null) {
-            throw AgentException.conflict("知识答疑任务不能写入问题证据断言");
-        }
-        for (AnswerClaim claim : claims) {
-            AnswerClaimEntity entity = new AnswerClaimEntity();
-            entity.setTaskId(task.getId());
-            entity.setProblemId(task.getProblemId());
-            entity.setClaimNo(claim.claimNo());
-            entity.setClaimType(claim.type());
-            entity.setClaimText(claim.text());
-            entity.setCreatedAt(now);
-            conversationMapper.insertAnswerClaim(entity);
-            for (Long evidenceId : claim.evidenceIds()) {
-                conversationMapper.insertAnswerClaimEvidence(task.getId(), task.getProblemId(), entity.getId(),
-                    evidenceId, now);
-            }
         }
     }
 
@@ -430,7 +452,7 @@ public class AgentTaskPersistenceService {
 
     /** 1、按任务结果更新状态；2、执行权存在时使用带版本条件的终态更新。 */
     private void completeTask(AgentTaskEntity task, TaskResult result, boolean checkExecutor,
-        LocalDateTime now) {
+        Instant now) {
         int changed;
         if (checkExecutor && task.getCurrentExecutorId() != null) {
             changed = conversationMapper.completeTaskWithExecutor(task.getId(), result.status(),
@@ -444,7 +466,7 @@ public class AgentTaskPersistenceService {
     }
 
     /** 1、锁定 Problem；2、根据 Task 结果选择 Problem 状态；3、保存等待确认版本。 */
-    private void updateProblemAfterTask(AgentTaskEntity task, TaskResult result, LocalDateTime now) {
+    private void updateProblemAfterTask(AgentTaskEntity task, TaskResult result, Instant now) {
         if (task.getProblemId() == null) {
             return;
         }
@@ -482,7 +504,7 @@ public class AgentTaskPersistenceService {
 
     /** 1、创建已完成消息；2、默认不加入后续上下文。 */
     private ConversationMessageEntity insertCompletedMessage(String conversationId, String problemId, long sequenceNo,
-        String taskId, Long previousMessageId, MessageRole role, String content, LocalDateTime now) {
+        String taskId, Long previousMessageId, MessageRole role, String content, Instant now) {
         ConversationMessageEntity message = new ConversationMessageEntity();
         message.setConversationId(conversationId);
         message.setSequenceNo(sequenceNo);
@@ -501,7 +523,7 @@ public class AgentTaskPersistenceService {
 
     /** 1、创建助手回答占位；2、任务成功前不加入后续上下文。 */
     private ConversationMessageEntity insertPendingAssistant(String conversationId, String problemId, long sequenceNo,
-        String taskId, Long previousMessageId, LocalDateTime now) {
+        String taskId, Long previousMessageId, Instant now) {
         ConversationMessageEntity message = new ConversationMessageEntity();
         message.setConversationId(conversationId);
         message.setSequenceNo(sequenceNo);
@@ -520,7 +542,7 @@ public class AgentTaskPersistenceService {
     /** 1、保存任务关联信息；2、记录系统提示词内容和首次心跳失效时间。 */
     private AgentTaskEntity insertTask(UserRequestContext userContext, String conversationId, String problemId,
         String idempotencyKey, String taskId, Long userMessageId, Long assistantMessageId,
-        CreateTaskRequest request, String systemPrompt, LocalDateTime now) {
+        CreateTaskRequest request, String systemPrompt, Instant now) {
         AgentTaskEntity task = createTaskEntity(userContext, conversationId, problemId, idempotencyKey, taskId,
             userMessageId, assistantMessageId, request, systemPrompt, now);
         conversationMapper.insertTask(task);
@@ -530,7 +552,7 @@ public class AgentTaskPersistenceService {
     /** 1、填充任务基础信息；2、保存本次任务实际使用的系统提示词。 */
     private AgentTaskEntity createTaskEntity(UserRequestContext userContext, String conversationId,
         String problemId, String idempotencyKey, String taskId, Long userMessageId, Long assistantMessageId,
-        CreateTaskRequest request, String systemPrompt, LocalDateTime now) {
+        CreateTaskRequest request, String systemPrompt, Instant now) {
         AgentTaskEntity task = new AgentTaskEntity();
         task.setId(taskId);
         task.setConversationId(conversationId);
@@ -587,7 +609,7 @@ public class AgentTaskPersistenceService {
 
     /** 1、生成首条问题标题；2、标记会话正在执行并预留三个消息序号。 */
     private void activateTask(ConversationEntity conversation, String taskId, String problemId, String content,
-        LocalDateTime now) {
+        Instant now) {
         int changed = conversationMapper.activateTask(conversation.getId(), taskId, problemId,
             truncateCodePoints(content.trim(), DEFAULT_TITLE_CODE_POINTS), now);
         requireSingleChange(changed, "该会话已有正在执行的任务");
@@ -595,7 +617,7 @@ public class AgentTaskPersistenceService {
 
     /** 1、知识答疑不创建 Problem；2、排查模式复用或新建当前 Problem。 */
     private ProblemEntity prepareProblem(UserRequestContext userContext, ConversationEntity conversation,
-        String content, String problemAction, LocalDateTime now) {
+        String content, String problemAction, Instant now) {
         if (!ConversationMode.PROBLEM.name().equals(conversation.getMode())) {
             return null;
         }
@@ -630,7 +652,7 @@ public class AgentTaskPersistenceService {
         problem.setTitle(truncateCodePoints(content.trim(), DEFAULT_TITLE_CODE_POINTS));
         problem.setStatus(ProblemStatus.OPEN.name());
         problem.setCurrentStage(ProblemStage.INIT.name());
-        problem.setTimezone("Asia/Shanghai");
+        problem.setTimezone(ZoneId.systemDefault().getId());
         problem.setVersion(0);
         problem.setCreatedAt(now);
         problem.setUpdatedAt(now);
@@ -640,7 +662,7 @@ public class AgentTaskPersistenceService {
 
     /** 1、用户选择 NEW 时锁定旧 Problem；2、暂停旧问题后再创建新问题。 */
     private void pauseCurrentProblemIfNeeded(UserRequestContext userContext, ConversationEntity conversation,
-        ProblemAction action, LocalDateTime now) {
+        ProblemAction action, Instant now) {
         if (action != ProblemAction.NEW || conversation.getActiveProblemId() == null) {
             return;
         }
@@ -719,7 +741,7 @@ public class AgentTaskPersistenceService {
     /** 1、固定本次查询时区；2、拒绝无法识别的时区，避免恢复后时间解释变化。 */
     private String normalizeTimezone(String timezone) {
         if (timezone == null || timezone.isBlank()) {
-            return "Asia/Shanghai";
+            return ZoneId.systemDefault().getId();
         }
         try {
             return ZoneId.of(timezone).getId();

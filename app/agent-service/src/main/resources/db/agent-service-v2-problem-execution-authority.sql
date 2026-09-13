@@ -44,7 +44,7 @@ CREATE TABLE problem (
     title VARCHAR(120) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'OPEN',
     current_stage VARCHAR(40) NOT NULL DEFAULT 'INIT',
-    timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Shanghai',
+    timezone VARCHAR(64) NOT NULL,
     event_start_at DATETIME(6) NULL,
     event_end_at DATETIME(6) NULL,
     problem_summary MEDIUMTEXT NULL,

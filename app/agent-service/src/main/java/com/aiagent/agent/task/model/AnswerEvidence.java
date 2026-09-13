@@ -5,9 +5,7 @@ import lombok.Getter;
 /**
  * 最终回答中面向用户展示的证据摘要。
  *
- * <p>证据编号仍由 {@link AnswerClaim} 保留，用于审计和数据库关系；
- * 这里单独提供来源、时间和关键字段，避免用户只能看到无法理解的内部主键。
- * </p>
+ * <p>这里单独提供来源、时间和关键字段，避免用户只能看到无法理解的内部主键。</p>
  */
 @Getter
 public final class AnswerEvidence {

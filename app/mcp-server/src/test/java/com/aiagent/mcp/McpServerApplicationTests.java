@@ -84,8 +84,10 @@ class McpServerApplicationTests {
 
         assertThat(ragSchema.at("/properties/query/maxLength").asInt()).isEqualTo(2000);
         assertThat(ragSchema.at("/properties/topK/maximum").asInt()).isEqualTo(3);
-        assertThat(ragSchema.at("/required").toString()).contains("query", "knowledgeBaseId")
-            .doesNotContain("topK");
+        assertThat(ragSchema.at("/required").toString()).contains("query")
+            .doesNotContain("knowledgeBaseId");
+        assertThat(ragSchema.at("/properties/knowledgeBaseId").isMissingNode()).isTrue();
+        assertThat(ragSchema.at("/required").toString()).doesNotContain("topK");
         assertThat(ragSchema.at("/additionalProperties").asBoolean()).isFalse();
         assertThat(timeRangeSchema.at("/properties/lookbackMinutes/maximum").asInt()).isEqualTo(10_080);
         assertThat(timeRangeSchema.at("/properties/endTime/format").asText()).isEqualTo("date-time");

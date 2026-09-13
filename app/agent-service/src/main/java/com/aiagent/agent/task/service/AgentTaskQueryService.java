@@ -4,6 +4,7 @@ import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.common.user.UserRequestContext;
 import com.aiagent.agent.config.database.DatabaseOperationExecutor;
 import com.aiagent.agent.conversation.repository.ConversationMapper;
+import com.aiagent.agent.observability.TimeConsistencyMonitor;
 import com.aiagent.agent.problem.entity.EvidenceEntity;
 import com.aiagent.agent.task.api.TaskTimelineResponse;
 import com.aiagent.agent.task.api.TaskTimelineStepResponse;
@@ -15,7 +16,8 @@ import com.aiagent.agent.task.event.AgentTaskEvent;
 import com.aiagent.agent.task.event.AgentTaskEventType;
 import com.aiagent.agent.task.event.ToolExecutionResponse;
 
-import java.time.LocalDateTime;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -41,6 +43,8 @@ public class AgentTaskQueryService {
     private final ConversationMapper conversationMapper;
     private final DatabaseOperationExecutor databaseOperationExecutor;
     private final ObjectMapper objectMapper;
+    private final Clock clock;
+    private final TimeConsistencyMonitor timeConsistencyMonitor;
 
     /** 1、按当前用户查询任务；2、不存在时返回未找到。 */
     public Mono<AgentTaskEntity> getOwnedTaskReactive(UserRequestContext userContext, String taskId) {
@@ -102,10 +106,15 @@ public class AgentTaskQueryService {
                 return List.of();
             }
             List<String> taskIds = tasks.stream().map(AgentTaskEntity::getId).toList();
-            Map<String, List<String>> stagesByTask = collectStages(conversationMapper.listTaskEvents(taskIds));
-            LocalDateTime now = LocalDateTime.now();
+            List<AgentEventEntity> events = conversationMapper.listTaskEvents(taskIds);
+            Map<String, List<String>> stagesByTask = collectStages(events);
+            Map<String, Long> thinkingElapsedByTask = collectThinkingElapsedMillis(tasks, events);
+            Instant now = clock.instant();
+            observeTaskTimes(tasks, now);
             return tasks.stream().map(task -> TaskSummaryResponse.from(task,
-                stagesByTask.getOrDefault(task.getId(), List.of()), now)).toList();
+                stagesByTask.getOrDefault(task.getId(), List.of()), now,
+                thinkingElapsedByTask.getOrDefault(task.getId(), TaskSummaryResponse.resolveElapsedMillis(task, now))
+            )).toList();
         });
     }
 
@@ -121,10 +130,15 @@ public class AgentTaskQueryService {
                 return List.of();
             }
             List<String> taskIds = tasks.stream().map(AgentTaskEntity::getId).toList();
-            Map<String, List<String>> stagesByTask = collectStages(conversationMapper.listTaskEvents(taskIds));
-            LocalDateTime now = LocalDateTime.now();
+            List<AgentEventEntity> events = conversationMapper.listTaskEvents(taskIds);
+            Map<String, List<String>> stagesByTask = collectStages(events);
+            Map<String, Long> thinkingElapsedByTask = collectThinkingElapsedMillis(tasks, events);
+            Instant now = clock.instant();
+            observeTaskTimes(tasks, now);
             return tasks.stream().map(task -> TaskSummaryResponse.from(task,
-                stagesByTask.getOrDefault(task.getId(), List.of()), now)).toList();
+                stagesByTask.getOrDefault(task.getId(), List.of()), now,
+                thinkingElapsedByTask.getOrDefault(task.getId(), TaskSummaryResponse.resolveElapsedMillis(task, now))
+            )).toList();
         });
     }
 
@@ -145,7 +159,9 @@ public class AgentTaskQueryService {
             List<AgentEventEntity> events = conversationMapper.listTaskEvents(List.of(taskId));
             List<ToolExecutionEntity> tools = conversationMapper.listToolExecutions(taskId);
             List<EvidenceEntity> evidence = conversationMapper.listEvidence(taskId);
-            return buildTimeline(task, events, tools, evidence, LocalDateTime.now());
+            Instant now = clock.instant();
+            observeTaskTimes(List.of(task), now);
+            return buildTimeline(task, events, tools, evidence, now);
         });
     }
 
@@ -159,20 +175,22 @@ public class AgentTaskQueryService {
             List<AgentEventEntity> events = conversationMapper.listTaskEvents(List.of(taskId));
             List<ToolExecutionEntity> tools = conversationMapper.listToolExecutions(taskId);
             List<EvidenceEntity> evidence = conversationMapper.listEvidence(taskId);
-            return buildTimeline(task, events, tools, evidence, LocalDateTime.now());
+            Instant now = clock.instant();
+            observeTaskTimes(List.of(task), now);
+            return buildTimeline(task, events, tools, evidence, now);
         });
     }
 
     /** 1、查询心跳或执行租约超时的任务；2、限制每批最多一百条。 */
     public Mono<List<AgentTaskEntity>> findUnresponsiveTasksReactive() {
         return databaseOperationExecutor.executeReactive(() -> List.copyOf(
-            conversationMapper.listUnresponsiveTasks(LocalDateTime.now(), 100)));
+            conversationMapper.listUnresponsiveTasks(clock.instant(), 100)));
     }
 
     /** 查询失联任务，供定时任务直接按普通循环处理。 */
     public List<AgentTaskEntity> findUnresponsiveTasks() {
         return databaseOperationExecutor.execute(() -> List.copyOf(
-            conversationMapper.listUnresponsiveTasks(LocalDateTime.now(), 100)));
+            conversationMapper.listUnresponsiveTasks(clock.instant(), 100)));
     }
 
     /** 1、读取数据库取消标记；2、任务不存在或已结束时按未请求处理。 */
@@ -201,7 +219,11 @@ public class AgentTaskQueryService {
      */
     private Map<String, List<String>> collectStages(List<AgentEventEntity> events) {
         Map<String, LinkedHashSet<String>> stagesByTask = new LinkedHashMap<>();
+        Map<String, Instant> previousEventTimes = new HashMap<>();
         for (AgentEventEntity event : events) {
+            timeConsistencyMonitor.observeEventOrder("agent_event", previousEventTimes.get(event.getTaskId()),
+                event.getCreatedAt());
+            previousEventTimes.put(event.getTaskId(), event.getCreatedAt());
             AgentTaskEvent taskEvent = readTaskEvent(event);
             if (taskEvent == null || taskEvent.getStage() == null || taskEvent.getStage().isBlank()) {
                 continue;
@@ -214,9 +236,15 @@ public class AgentTaskQueryService {
         return result;
     }
 
+    /** 观测任务起止时间，不改变历史接口的耗时计算和负值保护逻辑。 */
+    private void observeTaskTimes(List<AgentTaskEntity> tasks, Instant now) {
+        tasks.forEach(task -> timeConsistencyMonitor.observeDuration("agent_task",
+            task.getStartedAt(), TaskSummaryResponse.resolveEndAt(task, now)));
+    }
+
     /** 按可靠事件顺序收集阶段和工具所属阶段，兼容旧事件缺少阶段的情况。 */
     private TaskTimelineResponse buildTimeline(AgentTaskEntity task, List<AgentEventEntity> events,
-        List<ToolExecutionEntity> tools, List<EvidenceEntity> evidence, LocalDateTime now) {
+        List<ToolExecutionEntity> tools, List<EvidenceEntity> evidence, Instant now) {
         List<String> stageNames = collectStageNames(events);
         Map<String, String> toolStages = collectToolStages(events);
         Map<Long, Integer> evidenceCounts = collectEvidenceCounts(evidence);
@@ -235,8 +263,11 @@ public class AgentTaskQueryService {
             stageNames.add(defaultStage(task));
         }
         List<TaskTimelineStepResponse> steps = buildSteps(task, stageNames, toolsByStage);
+        long elapsedMillis = TaskSummaryResponse.resolveElapsedMillis(task, now);
+        long thinkingElapsedMillis = collectThinkingElapsedMillis(
+            List.of(task), events).getOrDefault(task.getId(), elapsedMillis);
         return new TaskTimelineResponse(task.getId(), task.getStatus(),
-            TaskSummaryResponse.from(task, stageNames, now).elapsedMillis(), steps);
+            elapsedMillis, thinkingElapsedMillis, steps);
     }
 
     /** 构建阶段步骤：终态任务不依赖客户端时间，运行中任务只把最后阶段
@@ -292,6 +323,46 @@ public class AgentTaskQueryService {
             }
         }
         return new ArrayList<>(stages);
+    }
+
+    /**
+     * 1、找到首次进入回答生成阶段的可靠事件；2、计算任务开始到该事件的耗时；
+     * 3、没有生成事件时使用任务总耗时，兼容失败和旧任务。
+     *
+     * 为什么按事件时间计算：客户端时间不可靠，刷新或断线恢复时
+     * 必须继续使用服务端口径，避免前端刷新后重新开始计时。
+     */
+    private Map<String, Long> collectThinkingElapsedMillis(List<AgentTaskEntity> tasks,
+        List<AgentEventEntity> events) {
+        Map<String, Instant> generationStartedAtByTask = new HashMap<>();
+        for (AgentEventEntity event : events) {
+            AgentTaskEvent taskEvent = readTaskEvent(event);
+            if (taskEvent == null || event.getCreatedAt() == null
+                || !isAnswerGenerationStage(taskEvent.getStage())) {
+                continue;
+            }
+            generationStartedAtByTask.merge(event.getTaskId(), event.getCreatedAt(),
+                (current, candidate) -> current.isBefore(candidate) ? current : candidate);
+        }
+        Map<String, Long> result = new HashMap<>();
+        Instant now = clock.instant();
+        for (AgentTaskEntity task : tasks) {
+            long totalElapsedMillis = TaskSummaryResponse.resolveElapsedMillis(task, now);
+            Instant generationStartedAt = generationStartedAtByTask.get(task.getId());
+            if (task.getStartedAt() == null || generationStartedAt == null) {
+                result.put(task.getId(), totalElapsedMillis);
+                continue;
+            }
+            long thinkingElapsedMillis = Math.max(0,
+                java.time.Duration.between(task.getStartedAt(), generationStartedAt).toMillis());
+            result.put(task.getId(), Math.min(totalElapsedMillis, thinkingElapsedMillis));
+        }
+        return result;
+    }
+
+    /** 判断用户看到的生成阶段，涵盖回答和排查结论两种文案。 */
+    private boolean isAnswerGenerationStage(String stage) {
+        return stage != null && stage.startsWith("正在生成");
     }
 
     /** 统计每个工具执行产生的证据数量，只返回数量不返回原始证据内容。 */

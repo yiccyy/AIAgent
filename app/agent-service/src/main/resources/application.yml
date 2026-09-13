@@ -2,7 +2,8 @@ spring:
   application:
     name: agent-service
   datasource:
-    url: jdbc:mysql://localhost:13306/aiagent?serverTimezone=Asia/Shanghai
+    # DATETIME 由应用 UTC 类型处理器明确转换，连接会话也固定使用 UTC。
+    url: jdbc:mysql://localhost:13306/aiagent?serverTimezone=UTC
     username: aiagent
     password: aiagent
     hikari:
@@ -44,6 +45,7 @@ server:
   port: 8000
 
 mybatis:
+  type-handlers-package: com.aiagent.agent.config.database
   configuration:
     map-underscore-to-camel-case: true
 
@@ -54,7 +56,7 @@ app:
     # 生产环境通过 QWEN_API_KEY 或配置中心注入，禁止把密钥写入仓库。
     api-key: 'sk-e3a48206756848f7b57ca32598e9fb3b'
     base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
-    model: deepseek-v4-flash-0731
+    model: qwen3.8-max-0902
     # 简单排障默认关闭思考模式；复杂任务后续可按策略动态开启。
     thinking-enabled: false
     # 只有动态策略升级到深度思考时使用，限制复杂分支的额外延迟。
@@ -118,7 +120,10 @@ app:
     max-repeated-calls: 2
     max-attempts-per-call: 2
     retry-interval: 300ms
-    max-result-characters: 32768
+    # 单条工具结果超过 4096 个 Unicode 字符时进入预览，避免一页日志占满模型上下文。
+    max-result-characters: 4096
+    # 单轮多个工具结果共享 8192 个估算 Token，不能因并行调用叠加失控。
+    max-tool-result-tokens-per-request: 8192
     max-error-message-characters: 2048
   mcp-tool-registry:
     # 每分钟后台刷新一次，任务请求只读取本地工具快照。
@@ -139,6 +144,9 @@ app:
     local-default-enabled: true
     local-tenant-id: local-tenant
     local-user-id: local-user
+  evaluation:
+    # 仅在本地端到端评测时打开，避免生产接口返回原始工具参数和结果。
+    enabled: false
 
 management:
   endpoints:

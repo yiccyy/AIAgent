@@ -23,6 +23,11 @@ public interface ToolRuntime {
     /** 返回问题排查模式需要的内部控制工具定义。 */
     List<ToolDefinition> listInternalTools();
 
+    /** 返回知识答疑和问题排查都可使用的快照回读工具定义。 */
+    default List<ToolDefinition> listSnapshotReadTools() {
+        return List.of();
+    }
+
     /** 返回工具额度耗尽后仍允许调用的结束工具定义。 */
     List<ToolDefinition> listTerminalTools();
 

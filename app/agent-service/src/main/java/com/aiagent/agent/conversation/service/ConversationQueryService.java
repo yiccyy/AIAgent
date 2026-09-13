@@ -6,6 +6,7 @@ import com.aiagent.agent.config.database.DatabaseOperationExecutor;
 import com.aiagent.agent.conversation.api.ConversationResponse;
 import com.aiagent.agent.conversation.api.MessageResponse;
 import com.aiagent.agent.conversation.entity.ConversationEntity;
+import com.aiagent.agent.conversation.entity.ConversationEventEntity;
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
 import com.aiagent.agent.conversation.entity.ConversationSummaryEntity;
 import com.aiagent.agent.conversation.enums.ConversationStatus;
@@ -153,6 +154,24 @@ public class ConversationQueryService {
     public List<ConversationMessageEntity> listAllMessages(String conversationId) {
         return databaseOperationExecutor.execute(() -> List.copyOf(
             conversationMapper.listAllMessages(conversationId)));
+    }
+
+    /** 读取完整会话事件，缓存失效时用于重建模型可重放上下文。 */
+    public Mono<List<ConversationEventEntity>> listAllEventsReactive(String conversationId) {
+        return databaseOperationExecutor.executeReactive(() -> List.copyOf(
+            conversationMapper.listConversationEvents(conversationId)));
+    }
+
+    /** 读取完整会话事件，供同步上下文回源使用。 */
+    public List<ConversationEventEntity> listAllEvents(String conversationId) {
+        return databaseOperationExecutor.execute(() -> List.copyOf(
+            conversationMapper.listConversationEvents(conversationId)));
+    }
+
+    /** 读取单个任务的事件，供 MySQL 提交后的 Redis 追加使用。 */
+    public List<ConversationEventEntity> listTaskEvents(String taskId) {
+        return databaseOperationExecutor.execute(() -> List.copyOf(
+            conversationMapper.listTaskConversationEvents(taskId)));
     }
 
     /** 1、限定会话读取单条消息；2、不存在时返回空结果。 */

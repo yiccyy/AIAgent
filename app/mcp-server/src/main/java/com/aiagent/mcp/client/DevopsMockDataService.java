@@ -3,6 +3,7 @@ package com.aiagent.mcp.client;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -49,6 +51,7 @@ public class DevopsMockDataService {
     private static final Set<String> ZONES = Set.of("sh001", "sh004");
 
     private final ObjectMapper objectMapper;
+    private final Clock clock;
     private final JsonNode supportedApps;
     private final JsonNode rateLimitData;
     private final JsonNode redisClusterData;
@@ -59,7 +62,14 @@ public class DevopsMockDataService {
     private final Map<String, ArrayNode> scenarios;
 
     public DevopsMockDataService(ObjectMapper objectMapper) {
+        this(objectMapper, Clock.systemUTC());
+    }
+
+    /** 生产运行时由统一 UTC 时钟驱动，测试仍可传入固定时钟复现相对时间场景。 */
+    @Autowired
+    public DevopsMockDataService(ObjectMapper objectMapper, Clock clock) {
         this.objectMapper = objectMapper;
+        this.clock = clock;
         this.supportedApps = read("mock/supported_apps.json");
         this.rateLimitData = read("mock/rate_limit_data.json");
         this.redisClusterData = read("mock/redis_cluster_data.json");
@@ -73,7 +83,7 @@ public class DevopsMockDataService {
     /** 查询与 Python EvaluationLogStore 兼容的日志响应，场景时间相对当前时间动态计算。 */
     public JsonNode queryLogs(String query, String appId, String fromTime, String toTime, String env,
         int page, int pageSize) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         LocalDateTime start = parseMockTime(fromTime, now);
         LocalDateTime end = parseMockTime(toTime, now);
         List<ObjectNode> logs = materializedLogs().stream()
@@ -90,14 +100,14 @@ public class DevopsMockDataService {
         return success(data);
     }
 
-    /** 查询唯一 traceId，保持 Python 按时间倒序和 log.trace_id 字段的返回格式。 */
+    /** 查询唯一 trace_id，保持 Python 按时间倒序和 log.trace_id 字段的返回格式。 */
     public JsonNode queryTraceIds(String query, String appId, String fromTime, String toTime, String env,
         int page, int pageSize) {
         JsonNode logResponse = queryLogs(query, appId, fromTime, toTime, env, 1, Integer.MAX_VALUE);
         ArrayNode traceIds = objectMapper.createArrayNode();
         Set<String> seen = new java.util.LinkedHashSet<>();
         for (JsonNode log : logResponse.path("data").path("logs")) {
-            String traceId = log.path("traceId").asText("");
+            String traceId = log.path("trace_id").asText("");
             if (!traceId.isBlank() && seen.add(traceId)) {
                 traceIds.addObject().put("log.trace_id", traceId);
             }
@@ -210,7 +220,7 @@ public class DevopsMockDataService {
 
     /** 返回与 Python EvaluationLogStore 相同语义的发布记录结果。 */
     public JsonNode queryReleaseHistory(String appId, String env, String color, String fromTime, String toTime) {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES);
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MINUTES);
         LocalDateTime start = parseMockTime(fromTime, now);
         LocalDateTime end = parseMockTime(toTime, now);
         ArrayNode deployments = objectMapper.createArrayNode();
@@ -357,14 +367,18 @@ public class DevopsMockDataService {
     }
 
     private List<ObjectNode> traceLogs(String traceId) {
-        return materializedLogs().stream().filter(log -> traceId.equals(log.path("traceId").asText())).toList();
+        return materializedLogs().stream().filter(log -> traceId.equals(log.path("trace_id").asText())).toList();
     }
 
+    /** 将历史场景中的 traceId 统一为日志查询协议使用的 trace_id，避免查询和返回字段不一致。 */
     private ObjectNode materialize(JsonNode template) {
         ObjectNode log = (ObjectNode) template.deepCopy();
+        String traceId = log.path("trace_id").asText(log.path("traceId").asText(""));
+        log.remove("traceId");
+        log.put("trace_id", traceId);
         int secondsAgo = log.path("secondsAgo").asInt();
         log.remove("secondsAgo");
-        log.put("timestamp", LocalDateTime.now().minusSeconds(secondsAgo).format(LOG_TIME));
+        log.put("timestamp", LocalDateTime.now(clock).minusSeconds(secondsAgo).format(LOG_TIME));
         return log;
     }
 
@@ -518,7 +532,7 @@ public class DevopsMockDataService {
         String appId = linkedLog.appId;
         ObjectNode log = objectMapper.createObjectNode();
         log.put("appid", appId);
-        log.put("traceId", source.traceId);
+        log.put("trace_id", source.traceId);
         log.put("log.level", source.level);
         log.put("log.msg", source.message);
         log.put("path", appId.equals("main.bangumi.player-gateway")

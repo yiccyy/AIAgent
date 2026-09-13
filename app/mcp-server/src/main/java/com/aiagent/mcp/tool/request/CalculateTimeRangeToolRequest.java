@@ -18,7 +18,7 @@ public class CalculateTimeRangeToolRequest {
         requiredMode = Schema.RequiredMode.NOT_REQUIRED)
     private String endTime;
 
-    @Schema(description = "结果使用的 IANA 时区名称", minLength = 1, maxLength = 64,
-        defaultValue = "Asia/Shanghai", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-    private String timeZone = "Asia/Shanghai";
+    @Schema(description = "结果使用的 IANA 时区名称；未传时使用服务端系统时区", minLength = 1, maxLength = 64,
+        requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+    private String timeZone;
 }

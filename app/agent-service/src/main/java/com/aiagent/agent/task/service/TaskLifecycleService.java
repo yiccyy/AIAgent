@@ -10,6 +10,7 @@ import com.aiagent.agent.config.task.AgentExecutionScheduler;
 import com.aiagent.agent.task.entity.AgentTaskEntity;
 import com.aiagent.agent.task.enums.TaskOutcome;
 import com.aiagent.agent.task.enums.TaskStatus;
+import com.aiagent.agent.observability.HarnessLog;
 import com.aiagent.agent.task.event.AgentTaskEvent;
 import com.aiagent.agent.task.event.AgentTaskEventType;
 import com.aiagent.agent.task.event.TaskEventService;
@@ -17,7 +18,6 @@ import com.aiagent.agent.task.event.TaskStreamEvent;
 import com.aiagent.agent.task.event.TaskEventLivePublisher.TaskEventSubscription;
 import com.aiagent.agent.task.model.TaskStartResult;
 import com.aiagent.agent.task.model.TaskResult;
-import com.aiagent.agent.task.model.AnswerClaim;
 
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
@@ -54,7 +54,6 @@ public class TaskLifecycleService {
     private final TaskCancellationService taskCancellationService;
     private final TaskEventService taskEventService;
     private final AgentTaskRunner agentTaskRunner;
-    private final AnswerClaimQueryService answerClaimQueryService;
     private final AgentExecutionScheduler agentExecutionScheduler;
     private final TaskExecutionRegistry taskExecutionRegistry;
 
@@ -172,6 +171,8 @@ public class TaskLifecycleService {
         Throwable exception, Consumer<Throwable> errorConsumer) {
         taskExecutionRegistry.remove(taskStartResult.task().getId());
         log.warn("任务未能进入执行线程，taskId={}", taskStartResult.task().getId(), exception);
+        HarnessLog.event("TASK_START_REJECTED", taskStartResult.task().getId())
+            .field("exceptionType", exception.getClass().getSimpleName()).warn();
         try {
             AgentTaskEvent failed = AgentTaskEvent.taskFailed(taskStartResult.task().getId(),
                 "TASK_EXECUTION_REJECTED", "任务执行资源暂时繁忙，请稍后重试", null);
@@ -184,6 +185,8 @@ public class TaskLifecycleService {
             subscription.close();
             log.error("任务启动失败结果保存异常，taskId={}",
                 taskStartResult.task().getId(), persistException);
+            HarnessLog.event("TASK_RESULT_SAVE_FAILED", taskStartResult.task().getId())
+                .field("exceptionType", persistException.getClass().getSimpleName()).error();
             errorConsumer.accept(persistException);
         } finally {
             try {
@@ -241,24 +244,20 @@ public class TaskLifecycleService {
 
     /** 在任务事件缓存已清理时，根据数据库中的最终助手消息重建结束事件。 */
     private Mono<TaskStreamEvent> createFinishedTaskEventReactive(AgentTaskEntity task) {
-        Mono<List<AnswerClaim>> claims = TaskStatus.COMPLETED.name().equals(task.getStatus())
-            && task.getProblemId() != null
-            ? answerClaimQueryService.listReactive(task.getId(), task.getProblemId()) : Mono.just(List.of());
-        return Mono.zip(conversationQueryService.findMessageReactive(task.getConversationId(),
-                task.getAssistantMessageId()), claims).map(tuple -> {
-            Optional<ConversationMessageEntity> optional = tuple.getT1();
+        return conversationQueryService.findMessageReactive(task.getConversationId(),
+            task.getAssistantMessageId()).map(optional -> {
             String answer = optional.map(ConversationMessageEntity::getContent).orElse("");
             AgentTaskEvent event = TaskStatus.COMPLETED.name().equals(task.getStatus())
                 ? AgentTaskEvent.taskCompleted(task.getId(), answer, task.getModelRequestCount(), List.of(),
-                    taskElapsedMillis(task), resolveTaskOutcome(task), null, tuple.getT2())
+                    taskElapsedMillis(task), resolveTaskOutcome(task), null)
                 : AgentTaskEvent.taskFailed(task.getId(), Optional.ofNullable(task.getErrorCode())
                     .orElse("TASK_FAILED"), Optional.ofNullable(task.getErrorMessage()).orElse("任务未完成"),
-                    taskElapsedMillis(task));
+                    answer, taskElapsedMillis(task));
             return new TaskStreamEvent("database-result", event);
         });
     }
 
-    /** 读取已持久化任务结果，并兼容改造前完成任务没有 outcome 的历史数据。 */
+    /** 读取已持久化任务结果；数据库迁移未完成时拒绝恢复，避免把未知结果误判为继续排查。 */
     private TaskOutcome resolveTaskOutcome(AgentTaskEntity task) {
         if (task.getOutcome() == null || task.getOutcome().isBlank()) {
             return TaskOutcome.CONTINUE;
@@ -266,9 +265,10 @@ public class TaskLifecycleService {
         try {
             return TaskOutcome.valueOf(task.getOutcome());
         } catch (IllegalArgumentException exception) {
-            log.warn("任务结果无法识别，按 CONTINUE 恢复事件，taskId={}，outcome={}",
-                task.getId(), task.getOutcome());
-            return TaskOutcome.CONTINUE;
+            // 不把未知值降级为 CONTINUE，否则漏执行迁移时会向用户展示错误的任务状态。
+            log.error("任务结果无法识别，拒绝恢复任务，taskId={}，outcome={}",
+                task.getId(), task.getOutcome(), exception);
+            throw new IllegalStateException("任务结果数据未完成迁移，无法恢复任务", exception);
         }
     }
 

@@ -32,6 +32,8 @@ app:
   rag-client:
     # RAG 业务数据和检索逻辑归 rag-service，mcp-service 只负责工具适配。
     base-url: http://localhost:8201
+    # 知识答疑暂时与入口定位共用同一个知识库，模型和用户无需感知此内部标识。
+    knowledge-base-id: service-description
     request-timeout: 5s
   devops-client:
     # 排障平台地址属于基础设施配置，修改后重启 MCP 服务生效。

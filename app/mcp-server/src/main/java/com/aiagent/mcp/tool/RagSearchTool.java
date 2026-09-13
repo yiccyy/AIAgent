@@ -10,6 +10,7 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * RAG 检索 MCP 工具，只暴露检索能力，不暴露知识库管理和索引操作。
@@ -19,7 +20,7 @@ import tools.jackson.databind.JsonNode;
 public class RagSearchTool implements McpToolHandler<RagSearchToolRequest> {
 
     private static final String TOOL_NAME = "rag.search_knowledge";
-    private static final String TOOL_DESCRIPTION = "搜索排障知识库并返回带来源引用的结果";
+    private static final String TOOL_DESCRIPTION = "搜索知识库并返回带来源引用的结果";
 
     /** 调用 rag-service 获取检索结果。 */
     private final RagServiceClient ragServiceClient;
@@ -43,15 +44,24 @@ public class RagSearchTool implements McpToolHandler<RagSearchToolRequest> {
     @Override
     public Map<String, Object> execute(RagSearchToolRequest request) {
         String query = requiredText(request.getQuery(), "query");
-        // knowledgeBaseId 不是用户 ID，而是决定本次检索落在哪个知识域的逻辑路由键。
-        String knowledgeBaseId = requiredText(request.getKnowledgeBaseId(), "knowledgeBaseId");
-        JsonNode result = ragServiceClient.search(query, knowledgeBaseId, request.getTopK());
+        // 知识库由 MCP 服务端配置注入，避免把内部路由标识泄漏给模型和用户。
+        JsonNode result = ragServiceClient.search(query, request.getTopK());
         boolean noData = result == null || !result.has("items") || result.get("items").isEmpty();
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("status", noData ? ToolResultConstants.SUCCESS_NO_DATA : ToolResultConstants.SUCCESS);
         envelope.put("description", noData ? ToolResultConstants.NO_DATA : ToolResultConstants.EXECUTION_SUCCEEDED);
-        envelope.put("result", noData ? Map.of() : result);
+        envelope.put("result", noData ? Map.of() : hideInternalFields(result));
         return envelope;
+    }
+
+    /** 移除知识库路由标识，避免内部配置通过工具结果反向暴露给模型和用户。 */
+    private JsonNode hideInternalFields(JsonNode result) {
+        if (result == null || !result.isObject()) {
+            return result;
+        }
+        ObjectNode sanitized = (ObjectNode) result.deepCopy();
+        sanitized.remove("knowledgeBaseId");
+        return sanitized;
     }
 
     private String requiredText(String value, String fieldName) {
