@@ -20,9 +20,9 @@ app:
     document-index-name: rag-knowledge-document-v1
     request-timeout: 5s
   silicon-flow:
-    # API Key 只从环境变量读取，禁止提交到仓库或写入 application.yml。
     base-url: 'https://api.siliconflow.cn/v1'
-    api-key: sk-aykxjfdpzumcxpackrfepekvqwpnkiwkjhzcvcblwncvclvq
+    # API_KEY：Embedding 和 Reranker 共用 SILICON_FLOW_API_KEY，由运行环境注入，禁止填写明文。
+    api-key: "${SILICON_FLOW_API_KEY:}"
     embedding-model: BAAI/bge-large-zh-v1.5
     rerank-model: BAAI/bge-reranker-v2-m3
     request-timeout: 15s

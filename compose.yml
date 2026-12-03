@@ -12,6 +12,8 @@ services:
     image: aiagent/agent-service:0.1.0-local.1
     init: true
     environment:
+      # API_KEY：将宿主环境的模型密钥传给 agent-service，禁止设置明文默认值。
+      APP_LLM_API_KEY: "${APP_LLM_API_KEY:-}"
       # 容器内不能使用 localhost 访问其他服务，必须使用 Compose 服务名和容器端口。
       SPRING_AI_MCP_CLIENT_STREAMABLE_HTTP_CONNECTIONS_TROUBLESHOOTING_TOOLS_URL: http://mcp-server:8081
       SPRING_AI_MCP_CLIENT_STREAMABLE_HTTP_CONNECTIONS_TROUBLESHOOTING_TOOLS_ENDPOINT: /api/mcp
@@ -102,7 +104,8 @@ services:
     init: true
     environment:
       APP_ELASTICSEARCH_BASE_URL: http://elasticsearch:9200
-      SILICON_FLOW_API_KEY: sk-aykxjfdpzumcxpackrfepekvqwpnkiwkjhzcvcblwncvclvq
+      # API_KEY：将宿主环境的硅基流动密钥传给 rag-service，禁止设置明文默认值。
+      SILICON_FLOW_API_KEY: "${SILICON_FLOW_API_KEY:-}"
     depends_on:
       elasticsearch:
         condition: service_healthy

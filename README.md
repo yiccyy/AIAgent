@@ -157,11 +157,9 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 ./gradlew clean test
 ```
 
-生产启动前由配置中心下发完整的 `application.yml`，其中必须明确设置百炼 API Key、MySQL、Redis、MCP
-地址及所有 `app` 业务配置。RAG 的本地开发章节单独使用环境变量注入硅基流动 API Key，避免密钥进入仓库。
-
-百炼配置位于 `spring.ai.openai` 下，是因为 Spring AI 2.0 使用 OpenAI 兼容适配器发送请求；实际 Base URL
-和模型均指向阿里云百炼，不会请求 OpenAI 服务。
+生产启动前由配置中心下发 MySQL、Redis、MCP 地址及业务配置。模型连接配置位于 `app.llm`，当前默认提供方为 DeepSeek。
+主模型与标题模型共用环境变量 `APP_LLM_API_KEY`，RAG 的向量化和重排使用 `SILICON_FLOW_API_KEY`。
+本地运行和 Docker Compose 使用相同的变量名。仓库配置中的密钥注入位置统一用 `# API_KEY` 标记，便于扫描。
 
 分别启动四个应用：
 

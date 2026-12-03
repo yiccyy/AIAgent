@@ -78,8 +78,8 @@ app:
     # 模型提供方和连接参数统一在这里配置，切换后需要重启服务。
     # 提供方与当前 DeepSeek 地址一致，确保思考模式参数使用正确协议。
     provider: deepseek
-    # 生产环境通过 QWEN_API_KEY 或配置中心注入，禁止把密钥写入仓库。
-    api-key: 'sk-4b96be5b82db412ca4ae45303d07d282'
+    # API_KEY：主模型与标题模型共用 APP_LLM_API_KEY，由运行环境注入，禁止填写明文。
+    api-key: "${APP_LLM_API_KEY:}"
     base-url: https://api.deepseek.com
     model: deepseek-flash
     # 当前模型支持关闭思考，知识答疑默认关闭以优先保证首 token 延迟。
