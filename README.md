@@ -1,7 +1,6 @@
 # AIAgent
 
-AIAgent 是一个采用 Gradle 多模块大仓模式的 Java Agent 微服务项目。每个叶子模块都是独立的 Spring Boot
-应用，可以分别构建、测试、发布和扩缩容。`agent-service` 已实现模型、工具、会话持久化、会话缓存和后台任务管理。
+AIAgent 是一个 Java 排障智能体，支持问题排查（`PROBLEM`）和知识答疑（`KNOWLEDGE`）。模型决定下一步查什么，Harness 负责组装上下文、检查权限、执行工具、回填证据和保存任务状态。
 
 ## 技术基线
 
@@ -10,172 +9,88 @@ AIAgent 是一个采用 Gradle 多模块大仓模式的 Java Agent 微服务项�
 - Spring Boot 4.1.0
 - Spring AI 2.0.0
 - MySQL 8、MyBatis 4；数据库结构由公司数据库平台发布 DDL
-- Redis 7（Reactive Redis）
+- Redis 7（会话缓存、权限缓存和任务事件流）
 - Lombok
-- JUnit 5
+- JUnit Jupiter / JUnit Platform
 
-## 依赖边界
+## 服务与调用路径
 
-- 所有微服务共享 Spring Boot、Spring AI BOM、Actuator、Validation 和测试基础依赖。
-- `agent-service` 使用 WebFlux、模型无关的 ChatClient API 和 MCP WebFlux Client。
-- `mcp-server` 使用 Spring AI MCP Server WebFlux Starter，并采用 Streamable-HTTP 协议。
-- `rag-manager` 使用 WebMVC，不依赖 Agent 或 RAG 的实现代码。
-- `rag-service` 使用 WebMVC 暴露内部接口，使用 Reactor WebClient 调用硅基流动模型和 Elasticsearch。
+| 服务 | 职责与调用关系 |
+| --- | --- |
+| `agent-service` | 用 Spring MVC 接收请求，通过 `SseEmitter` 推送事件。后台通过 Spring AI 的 OpenAI 兼容适配器流式调用模型，执行 Harness 内部工具或通过 MCP 调用外部工具。当前默认主模型和标题模型都是 DeepSeek 的 `deepseek-flash`。 |
+| `mcp-server` | 用 Spring MVC 提供无状态 Streamable HTTP 工具入口。知识检索和服务入口定位经这里调用 `rag-service`；DevOps 和代码读取默认使用 Mock 数据。 |
+| `rag-service` | 提供文档入库、检索和重排的内部 HTTP 接口，用 `RestClient` 访问 Elasticsearch 和硅基流动。 |
+| `rag-manager` | 提供知识库管理接口，通过 HTTP 调用 `rag-service` 读写文档。 |
+| `sandbox-service` | 接收 MCP 提交的 Python 脚本任务，持久化执行状态，在一次性 Docker 容器或 Kubernetes Job 中执行。[运行说明](app/sandbox-service/README.md) |
 
-`agent-service` 已接入阿里云百炼。百炼通过 OpenAI 兼容协议提供流式输出和工具调用，项目继续使用 Spring AI
-2.0 的统一模型 API。会话、消息、任务、工具执行、取消状态和待投递事件保存在 MySQL；Redis 保存七天会话缓存
-和二十四小时 SSE 事件副本。任务执行和最终结果不以 Redis 可用性为前提。
+五个应用位于 `app/`，可独立构建和部署。它们共用 `lib/observability` 提供的观测基础设施。评测用例和执行器在 `eval/`，压测数据准备和执行脚本在 `loadtest/`。
 
-## 目录结构
+## 一个排障任务如何执行
 
-```text
-AIAgent/
-├── app/
-│   ├── agent-service/    # 会话、后台任务、模型调用与工具执行
-│   ├── mcp-server/       # MCP 协议接入、工具暴露与资源发布
-│   ├── rag-manager/      # 知识库管理后台的服务端接口
-│   └── rag-service/      # 文档处理、检索、重排与上下文组装
-├── build.gradle          # 全仓 Java、Spring Boot 和测试约定
-└── settings.gradle       # 微服务模块清单与仓库策略
-```
+1. 客户端在会话中提交当前消息、上一条助手消息 ID 和 `Idempotency-Key`。`TaskLifecycleService.submitTask()` 创建或识别已有任务；新任务与消息占位写入 MySQL，HTTP 请求返回 `taskId`。
+2. `AgentTaskRunner.runTask()` 在后台取得执行权，恢复本次问题的上下文。`AgentLoopService.runMainLoop()` 将提示词、历史消息和可用工具组成请求，通过 `Llm.stream()` 接收文本增量和工具调用。
+3. 模型一次返回多个工具调用时，Harness 先校验参数、权限、限额和依赖关系，再并发执行相互独立的调用。等本批全部结束，按原调用顺序和 `toolCallId` 回填结果；单个工具失败也有自己的结果。
+4. 下一轮模型根据工具结果继续取证或结束任务。大结果以预览和快照回读入口返回；排障任务可将假设、证据及其引用持久化，供后续判断和结论校验。
+5. 任务事件先写 MySQL，再按任务内顺序投递 Redis Stream，由独立 SSE 接口发送。关闭页面只断开订阅。显式取消写入 MySQL；执行实例失联且租约过期时，任务收尾为 `INTERRUPTED`。
 
-## 核心调用步骤
+### 模型与上下文预算
 
-在线 Agent 调用链与知识库管理调用链保持分离：
+模型连接由 `app.llm` 配置。排障上下文的设计参考是 **Qwen 3.x 的 128K 部署窗口**。每次请求前，Harness 按实际消息和工具定义估算输入，超过 `app.conversation.max-context-tokens=64000` 时依次尝试工具结果老化、旧工具交互折叠和全量摘要，满足预算即停止。
 
-1. 客户端请求进入 `agent-service`，由它管理会话、调用模型并执行 Agent 主循环。
-2. `agent-service` 直接远程调用 `rag-service` 获取上下文，不经过 `rag-manager`。
-3. `agent-service` 通过 MCP 协议调用 `mcp-server` 暴露的工具和资源。
-4. 管理页面请求进入 `rag-manager`，再由它远程调用 `rag-service` 完成知识库管理操作。
+单条工具结果按 4,096 个字符做展示预算，约合 2K 估算 token。一轮最多 4 个工具，共享 8,192 估算 token 的结果预算。设计目标是让前半段推理保留原始证据，带较长会话历史时可能在第 5～6 轮取证后触发压缩。实际轮次取决于历史长度和结果大小，单个任务最多调用工具 12 次。[阈值推算与验证边界](docs/上下文预算上线验收方案.md)
 
-四个可运行模块之间不建立 Java 工程依赖。这样做是为了保持真实的进程边界，服务之间通过 HTTP、MCP
-或事件格式约定通信，并可以分别拥有自己的数据和发布周期。
+### 配置与源码入口
 
-## 最小 Harness 闭环
-
-`agent-service` 当前已经实现首个可运行闭环：
-
-```text
-conversationId + previousAssistantMessageId + 当前消息
-  -> MySQL 事务创建 USER、ASSISTANT 和 agent_task
-  -> Redis 会话缓存或 MySQL 组装历史上下文
-  -> ChatModel.call() 返回一轮完整模型响应
-  -> tool_calls
-  -> Harness 从本次任务的 MCP 工具列表中定位并执行工具
-  -> ToolResponseMessage 把工具结果返回给模型
-  -> while 循环进入下一轮 ChatModel.call()
-  -> SSE 最终完成事件
-```
-
-`agent-service` 内部按照传统 Java 分层组织，建议按以下顺序阅读：
-
-```text
-com.aiagent.agent
-├── controller      # HTTP 接口和统一异常处理
-├── dto             # 请求与响应对象
-├── service         # Agent 主循环，核心阅读入口
-├── client          # ChatModel 和 MCP 外部调用
-├── model           # 单次执行上下文和内部结果
-├── config          # Agent 业务配置和独立提示词配置
-└── exception       # 统一业务异常与错误码
-```
-
-会话入口是 `TaskLifecycleService.submitTask()`，模型闭环入口是 `AgentLoopService.executeTask()`。MyBatis 阻塞调用统一在专用
-线程池执行，不占用 WebFlux 事件线程。
-
-Reactor 链的阅读方法、操作符翻译和当前 Agent 主链图，见
-[`docs/Reactor代码阅读说明.md`](docs/Reactor代码阅读说明.md)。
-
-配置按照职责分开管理：
-
-- `app.tool-call` 保存任务总调用次数、单次模型响应调用次数、重复调用次数和重试参数。
-- `app.task` 保存任务事件保留时间、心跳超时时间、心跳间隔和失联任务检查间隔。
-- `app.conversation` 保存会话缓存、摘要、最近消息和已删除会话的保留参数。
-- `agent-prompt.yml` 独立保存知识答疑和问题排查两套系统提示词，`AgentPromptProperties` 使用 `app.prompt` 前缀完成映射；
-  Agent 每次创建任务时读取配置中心下发的当前值，支持灰度、回滚和热更新。
-- `application.yml` 保存模型连接、MCP 连接、请求超时和服务端口等基础设施配置。
-
-核心执行步骤如下：
-
-1. 后端校验租户、用户、重复请求标识和上一条助手消息，再在事务中创建任务及消息占位。
-2. Harness 注入本次任务使用的系统提示词、摘要、最近成功消息和当前用户消息，并读取 MCP 工具列表。
-3. 模型输出文本增量或 `tool_calls`；Harness 执行工具并把脱敏结果返回给模型。
-4. USER、ASSISTANT、SYSTEM、工具执行记录、任务结果和事件先写入 MySQL；事件按任务内顺序异步投递 Redis Stream。
-5. 失败或取消的部分回答会被保留，但不进入后续上下文；服务实例失联后任务会被标记为失败，工具不会自动再次执行。
+- `agent-prompt.yml` 通过 `spring.config.import` 加载，用 `app.prompt` 分别配置知识答疑与问题排查的提示词。
+- `app.agent-loop` 控制模型轮次和时长预算，`app.tool-call` 控制任务及单轮工具限额、重试和结果预览。
+- `app.task` 控制后台任务、心跳和事件保留时间；`app.conversation` 控制会话保留、最近消息和上下文预算。
+- 代码从 `web/controller/AgentTaskController` 进入，沿 `task/service`、`core/AgentLoopService` 阅读。模型适配在 `llm/adapter`，工具执行在 `tool/`，上下文组装与压缩在 `context/`。[Reactor 代码阅读说明](docs/Reactor代码阅读说明.md)
 
 ## 会话历史与缓存
 
-MySQL 业务表由公司数据库平台发布 DDL，完整建表语句维护在
-`app/agent-service/src/main/resources/db/agent-service-schema.sql`，包括：`conversation`、
-`conversation_message`、`agent_task`、`tool_execution`、`conversation_summary`、
-`possible_reason`、`evidence`、`reason_evidence_relation`、`agent_event`。应用启动不负责创建或变更数据库表。
-已有环境发布本次任务交互改造前，需先执行 `app/agent-service/src/main/resources/db/agent-service-v11-task-request-hash.sql`；
-新环境使用完整建表语句即可。旧任务没有完整提交参数指纹，重复提交同一旧幂等键会明确拒绝，不会猜测并返回可能不对应的答案。
+MySQL 保存会话、消息、任务执行权、取消状态、工具执行记录、排障证据及待投递事件。新 Agent 库使用[完整建表脚本](app/agent-service/src/main/resources/db/agent-service-schema.sql)；已有环境按已发布版本核对[增量脚本](app/agent-service/src/main/resources/db/)，当前目录包含 v2 至 v18。任务提交指纹从 v11 引入，无法核对完整参数的旧幂等键会被拒绝。
 
-这里的“长期”表示会话完整历史会长期保存，并不等同于用户画像或跨会话偏好记录；后者需要单独建模。
+Redis 的会话消息列表和元数据 Hash 以租户、用户和会话 ID 分区，问题上下文在相同分区下按 `problemId` 隔离。缓存默认保留 7 天，缺失时可从 MySQL 恢复。SSE 事件使用独立的 `aiagent:task:{taskId}:events` Stream，默认保留 24 小时。
 
-Redis 使用同一 Cluster 数据分区保存每个会话的缓存：
-
-```text
-aiagent:conversation:{tenant_id:user_id:conversation_id}:messages  -> List
-aiagent:conversation:{tenant_id:user_id:conversation_id}:metadata  -> Hash
-aiagent:conversation:{tenant_id:user_id:conversation_id}:task-lock -> String
-```
-
-消息通过 `RPUSH` 增量追加；Hash 保存 `user_message_count`、`summary`、`tool_summary`、
-`last_summarized_sequence` 和 `last_updated`。
-Lua 脚本原子更新消息、轮次及两个 Key 的七天 TTL。缓存缺失或损坏时从 MySQL 自动重新生成。
-
-`mcp-server` 使用无状态 Streamable HTTP 地址 `http://localhost:8081/api/mcp`。服务端不保存 MCP 会话状态，
-每个请求都可以由任意服务实例独立处理，适合多实例部署和水平扩展。服务端配置如下：
-
-```yaml
-spring:
-  ai:
-    mcp:
-      server:
-        protocol: STATELESS
-        stateless:
-          mcp-endpoint: /api/mcp
-```
-
-连接采用延迟初始化：`agent-service` 可以先启动，第一次 Agent 请求才连接 MCP。流开始后的依赖异常通过
-`task_failed` SSE 事件返回，不会将底层异常堆栈暴露给调用方。
-
-MCP 工具列表由 `agent-service` 使用 Caffeine 本地注册表缓存。每个 Agent 任务优先读取本地快照，
-快照缺失、超过最大陈旧时间或发生 Schema 拒绝时再重新拉取；无状态模式不依赖服务端会话。
-
-后续优化项：多实例部署时，各实例拥有独立的本地工具注册表，短时间内可能存在工具列表不完全一致；
-可通过 Redis Pub/Sub 广播工具列表失效通知，让各实例及时失效本地缓存并重新拉取。
+MCP 端点是 `/api/mcp`。`agent-service` 优先读取 Caffeine 中的工具列表，快照缺失或过期时重新发现工具，后台也会定期刷新。多个 Agent 实例各自维护本地快照，工具发布后可能短暂看到不同版本。
 
 ## 构建与运行
 
-先确认终端使用 JDK 17：
+构建使用 JDK 17。macOS 可用以下命令设置当前终端并运行测试：
 
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 ./gradlew clean test
 ```
 
-生产启动前由配置中心下发 MySQL、Redis、MCP 地址及业务配置。模型连接配置位于 `app.llm`，当前默认提供方为 DeepSeek。
+生产部署按环境配置 MySQL、Redis、MCP 地址及业务参数。
 主模型与标题模型共用环境变量 `APP_LLM_API_KEY`，RAG 的向量化和重排使用 `SILICON_FLOW_API_KEY`。
 本地运行和 Docker Compose 使用相同的变量名。仓库配置中的密钥注入位置统一用 `# API_KEY` 标记，便于扫描。
 
-分别启动四个应用：
+本机开发先启动依赖并按上节说明准备 Agent 数据库：
+
+```bash
+docker compose up -d mysql redis elasticsearch
+```
+
+设置所需的模型环境变量后，在不同终端分别启动要联调的服务。沙箱直接启动时默认使用 `kubernetes-local`，需要先准备 kind；使用本机 Docker 的启动参数见[沙箱运行说明](app/sandbox-service/README.md)。
 
 ```bash
 ./gradlew :app:agent-service:bootRun
 ./gradlew :app:mcp-server:bootRun
 ./gradlew :app:rag-manager:bootRun
 ./gradlew :app:rag-service:bootRun
+./gradlew :app:sandbox-service:bootRun
 ```
 
-`agent-service` 启动后，浏览器打开 `http://localhost:8000` 即可使用排障工作台。先创建会话：
+`localhost:8000` 是 Agent 后端 API。工作台在相邻的 `AIAgentWeb` 工程，安装其依赖后运行 `pnpm dev`，默认访问 `http://localhost:5173`。如需连同观测面板、Prometheus 和 Grafana 一起启动，可按[本地观测环境](docs/观测面板/本地运行.md)操作。
+
+也可直接调用 API。先创建排障会话，响应中的 `id` 用来替换下一步 URL 中的 `{conversationId}`。
 
 ```bash
 curl --request POST http://localhost:8000/api/v1/conversations \
   --header 'Content-Type: application/json' \
-  --data '{}'
+  --data '{"mode":"PROBLEM"}'
 ```
 
 前端使用返回的会话 ID 创建后台任务，请求中不上传历史消息；同一次提交重试必须复用
@@ -188,25 +103,25 @@ curl --request POST http://localhost:8000/api/v1/conversations/{conversationId}/
   --data '{"content":"检查 order-service 当前状态并说明异常原因","previousAssistantMessageId":null}'
 ```
 
-响应中的 `taskId` 用于独立订阅事件：
+将响应中的 `taskId` 填入订阅地址：
 
 ```bash
 curl --no-buffer http://localhost:8000/api/v1/tasks/{taskId}/events \
   --header 'Accept: text/event-stream'
 ```
 
-断线后重连时携带最后处理成功的事件 ID，后端从 Redis Stream 的下一条事件继续读取。
+断线重连时通过 `Last-Event-ID` 请求头传入最后处理成功的事件 ID，后端从 Redis Stream 的下一条事件继续读取。
 Redis 不可用时后台任务继续执行，事件留在数据库等待有序补发；事件连接定期核对数据库终态。
 页面通过 `GET /api/v1/tasks/{taskId}/status` 轻量核对终态，结束后才读取时间线和完整消息。
 任务已经结束时，事件接口返回数据库终态；完整回答仍可通过会话消息接口读取。
 如果创建请求的响应丢失，客户端用同一请求体和同一 `Idempotency-Key` 重试提交；
 服务端在会话事务内核对参数并返回原任务标识，不会重复触发模型和工具。
 
-事件接口按照真实执行顺序持续返回 SSE。以下示例省略了部分文本增量：
+以下为同一任务的 SSE 事件节选。并发工具事件用 `toolCallId` 关联。
 
 ```text
 event: task_started
-data: {"type":"TASK_STARTED","taskId":"...","conversationId":"...","userMessageId":1,"assistantMessageId":2}
+data: {"type":"TASK_STARTED","taskId":"c8da65b5-67a8-4e2a-b0ac-fbc2e6e868cb","conversationId":"...","userMessageId":1,"assistantMessageId":2}
 
 event: content_delta
 data: {"type":"CONTENT_DELTA","taskId":"c8da65b5-67a8-4e2a-b0ac-fbc2e6e868cb","content":"正在检查"}
@@ -215,17 +130,15 @@ event: task_completed
 data: {"type":"TASK_COMPLETED","taskId":"c8da65b5-67a8-4e2a-b0ac-fbc2e6e868cb","answer":"服务状态正常。","modelRequestCount":2,"toolExecutions":[]}
 ```
 
-生产环境必须由可信网关注入 `X-Tenant-Id` 和 `X-User-Id`，并在配置中心关闭本地默认身份。本地环境如需
-默认身份，也必须由对应环境的配置中心显式开启。
+示例使用本机默认身份（仓库配置 `app.user-context.local-default-enabled=true`）。生产环境须关闭该开关，由可信网关注入 `X-Tenant-Id` 和 `X-User-Id`。
 
 ## 本地 RAG 检索开发
 
-本地 RAG 使用 Docker 单节点 Elasticsearch，仅用于开发和测试。Elastic 官方也明确说明本地快速启动配置
-不适合生产环境。
+本地 RAG 使用根 Compose 中的单节点 Elasticsearch。
 
 ```bash
 docker compose up -d elasticsearch
-export SILICON_FLOW_API_KEY='替换为你自己的硅基流动 API Key'
+# 先在当前环境设置 SILICON_FLOW_API_KEY
 ./gradlew :app:rag-service:bootRun
 ```
 
@@ -238,7 +151,7 @@ Base URL：https://api.siliconflow.cn/v1
 Elasticsearch：http://localhost:9200
 ```
 
-ES Index Template 位于 `app/rag-service/src/main/resources/elasticsearch/rag-knowledge-chunk-template.json`。
+ES Index Template 位于 `app/rag-service/src/main/resources/es/rag-knowledge-chunk-template.json`。
 服务第一次访问索引时会先幂等写入 `rag-knowledge-chunk-template`，再创建索引；模板负责 Dense Vector、CJK
 分词、原文不索引和严格字段映射。
 
@@ -256,7 +169,7 @@ curl --request POST http://localhost:8201/internal/v1/rag/documents/index \
   }'
 ```
 
-检索接口会并行执行 ES BM25 和 Dense KNN，经 RRF 合并后调用硅基流动 Reranker：
+检索先并行执行关键词召回与查询向量化，再用查询向量执行 Dense KNN，将两路候选按 RRF 融合后调用 Reranker 精排。
 
 ```bash
 curl --request POST http://localhost:8201/internal/v1/rag/search \
@@ -275,22 +188,29 @@ curl --request POST http://localhost:8201/internal/v1/rag/search \
 ./gradlew :app:mcp-server:bootJar
 ./gradlew :app:rag-manager:bootJar
 ./gradlew :app:rag-service:bootJar
+./gradlew :app:sandbox-service:bootJar
 ```
 
-默认端口如下：
+### 服务端口
 
-| 应用 | 端口 | 健康检查 |
+各服务的健康检查路径均为 `/actuator/health`。运行方式决定 MCP 的访问地址：
+
+| 服务 | 本机 bootRun | 根 compose.yml 宿主机 → 容器 |
 | --- | ---: | --- |
-| agent-service | 8000 | `http://localhost:8000/actuator/health` |
-| mcp-server | 8101 | `http://localhost:8101/actuator/health` |
-| rag-manager | 8200 | `http://localhost:8200/actuator/health` |
-| rag-service | 8201 | `http://localhost:8201/actuator/health` |
+| agent-service | 8000 | 8000 → 8000 |
+| mcp-server | 8100 | 8101 → 8081 |
+| rag-manager | 8200 | 8200 → 8200 |
+| rag-service | 8201 | 8201 → 8201 |
+| sandbox-service | 8300 | 根 Compose 未定义该服务 |
+
+本机直接运行时，Agent 连接 `http://localhost:8100/api/mcp`。在根 Compose 网络内，Agent 连接 `http://mcp-server:8081/api/mcp`；宿主机访问该容器用 `http://localhost:8101/api/mcp`。
 
 ## 服务数据边界
 
 - `agent-service` 负责会话、消息、后台任务和 Agent 执行状态。
 - `mcp-server` 负责工具注册、工具配置以及工具执行相关数据。
 - `rag-service` 负责知识库、文档、切片、向量索引和检索配置，并完整保存 RAG 业务数据。
+- `sandbox-service` 保存脚本任务状态、执行租约与结果。
 - `rag-manager` 不能直接访问 `rag-service` 的数据库；它通过远程接口完成知识库管理。
 
 ### `knowledgeBaseId` 的职责
