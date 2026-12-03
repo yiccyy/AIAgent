@@ -3,11 +3,14 @@ package com.aiagent.agent.llm.adapter;
 import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.config.model.ModelExecutionScheduler;
 import com.aiagent.agent.config.properties.AppProperties.ModelExecutionProperties;
+import com.aiagent.agent.config.properties.AppProperties.LlmProperties;
 import com.aiagent.agent.llm.model.LlmChunk;
 import com.aiagent.agent.llm.model.LlmMessage;
 import com.aiagent.agent.llm.model.LlmRequest;
 import com.aiagent.agent.llm.model.ThinkingMode;
 import com.aiagent.agent.observability.HarnessLogCapture;
+import com.aiagent.agent.task.entity.ModelCallUsageEntity;
+import com.aiagent.agent.task.service.ModelUsagePersistenceService;
 import com.aiagent.agent.tool.model.ToolDefinition;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -27,7 +30,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import org.mockito.ArgumentCaptor;
+import reactor.core.publisher.Mono;
 
 /** 验证 Spring AI 只存在于模型适配器，核心模型响应已经转换为领域事件。 */
 class SpringAiLlmGatewayTests {
@@ -99,6 +105,33 @@ class SpringAiLlmGatewayTests {
             .containsEntry("thinking_budget", 4096);
     }
 
+    @Test
+    void shouldKeepThinkingEnabledWhenProviderRequiresIt() {
+        // 1、打开提供方级思考开关；2、发送 FAST 请求；3、验证不会发出供应商拒绝的 false 参数。
+        ChatModel chatModel = mock(ChatModel.class);
+        ModelExecutionScheduler scheduler = mock(ModelExecutionScheduler.class);
+        LlmProperties properties = new LlmProperties();
+        // 该用例专门验证通义协议，不依赖运行环境选择的默认提供方。
+        properties.setProvider("qwen");
+        properties.setThinkingEnabled(true);
+        AtomicReference<Prompt> lastPrompt = new AtomicReference<>();
+        when(scheduler.scheduler()).thenReturn(Schedulers.immediate());
+        when(chatModel.getOptions()).thenReturn(OpenAiChatOptions.builder().model("qwen3.8-2.4t-a95b").build());
+        when(chatModel.stream(any(Prompt.class))).thenAnswer(invocation -> {
+            lastPrompt.set(invocation.getArgument(0));
+            return Flux.just(response(new AssistantMessage("完成")));
+        });
+        SpringAiLlmGateway gateway = new SpringAiLlmGateway(() -> chatModel, scheduler,
+            new ModelExecutionProperties(), properties);
+
+        gateway.stream("task-1", 1, new LlmRequest(List.of(LlmMessage.user("检查服务")), List.of(),
+            ThinkingMode.FAST)).blockLast();
+
+        OpenAiChatOptions options = (OpenAiChatOptions) lastPrompt.get().getOptions();
+        assertThat(options.getExtraBody()).containsEntry("enable_thinking", true)
+            .doesNotContainKey("thinking_budget");
+    }
+
     private ChatResponse response(AssistantMessage message) {
         return new ChatResponse(List.of(new Generation(message)));
     }
@@ -124,6 +157,55 @@ class SpringAiLlmGatewayTests {
             });
             assertThat(String.join("", capture.messages())).doesNotContain("用户私密内容", "模型私密内容");
         }
+    }
+
+    @Test
+    void shouldPersistProviderUsageByTaskAndModelRound() {
+        // 1、模拟供应商用量；2、完成模型流；3、验证任务和轮次维度的持久化数据。
+        ChatModel model = mock(ChatModel.class);
+        ModelExecutionScheduler scheduler = mock(ModelExecutionScheduler.class);
+        ModelUsagePersistenceService persistenceService = mock(ModelUsagePersistenceService.class);
+        when(scheduler.scheduler()).thenReturn(Schedulers.immediate());
+        when(model.getOptions()).thenReturn(OpenAiChatOptions.builder().model("test-model").build());
+        when(model.stream(any(Prompt.class))).thenReturn(Flux.just(usageResponse(100, 20)));
+        when(persistenceService.saveReactive(any(ModelCallUsageEntity.class))).thenReturn(Mono.empty());
+        SpringAiLlmGateway gateway = new SpringAiLlmGateway(() -> model, scheduler,
+            new ModelExecutionProperties(), persistenceService);
+
+        gateway.stream("usage-task", 3, new LlmRequest(List.of(LlmMessage.user("检查服务")), List.of()))
+            .blockLast();
+
+        ArgumentCaptor<ModelCallUsageEntity> captor = ArgumentCaptor.forClass(ModelCallUsageEntity.class);
+        verify(persistenceService).saveReactive(captor.capture());
+        assertThat(captor.getValue().getTaskId()).isEqualTo("usage-task");
+        assertThat(captor.getValue().getModelRequestNumber()).isEqualTo(3);
+        assertThat(captor.getValue().getPromptTokens()).isEqualTo(100);
+        assertThat(captor.getValue().getCompletionTokens()).isEqualTo(20);
+        assertThat(captor.getValue().getTotalTokens()).isEqualTo(120);
+    }
+
+    @Test
+    void shouldPersistFailedModelCallWithoutChangingOriginalFailure() {
+        // 1、模拟模型异常；2、验证原异常继续返回；3、验证失败调用被观测记录。
+        ChatModel model = mock(ChatModel.class);
+        ModelExecutionScheduler scheduler = mock(ModelExecutionScheduler.class);
+        ModelUsagePersistenceService persistenceService = mock(ModelUsagePersistenceService.class);
+        when(scheduler.scheduler()).thenReturn(Schedulers.immediate());
+        when(model.getOptions()).thenReturn(OpenAiChatOptions.builder().model("test-model").build());
+        when(model.stream(any(Prompt.class))).thenReturn(Flux.error(new IllegalStateException("供应商失败")));
+        when(persistenceService.saveReactive(any(ModelCallUsageEntity.class))).thenReturn(Mono.empty());
+        SpringAiLlmGateway gateway = new SpringAiLlmGateway(() -> model, scheduler,
+            new ModelExecutionProperties(), persistenceService);
+
+        assertThatThrownBy(() -> gateway.stream("failed-task", 1,
+            new LlmRequest(List.of(LlmMessage.user("检查服务")), List.of())).blockLast())
+            .isInstanceOf(IllegalStateException.class).hasMessage("供应商失败");
+
+        ArgumentCaptor<ModelCallUsageEntity> captor = ArgumentCaptor.forClass(ModelCallUsageEntity.class);
+        verify(persistenceService).saveReactive(captor.capture());
+        assertThat(captor.getValue().getStatus()).isEqualTo("FAILED");
+        assertThat(captor.getValue().getUsageSource()).isEqualTo("UNAVAILABLE");
+        assertThat(captor.getValue().getErrorType()).isEqualTo("IllegalStateException");
     }
 
     /** 构造供应商返回的累计用量快照，覆盖流式接口多次返回用量的情况。 */

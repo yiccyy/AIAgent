@@ -1,5 +1,7 @@
 package com.aiagent.agent.tool.service;
 
+import com.aiagent.agent.common.user.UserRequestContext;
+import com.aiagent.agent.permission.ToolPermissionService;
 import com.aiagent.agent.tool.internal.AgentControlToolProvider;
 import com.aiagent.agent.tool.internal.InternalToolCatalog;
 import com.aiagent.agent.tool.internal.ToolResultSnapshotToolProvider;
@@ -30,6 +32,7 @@ public class DefaultToolRuntime implements ToolRuntime {
     private final ToolResultSnapshotToolProvider snapshotToolProvider;
     private final McpToolCatalog mcpToolCatalog;
     private final InternalToolCatalog internalToolCatalog;
+    private final ToolPermissionService permissionService;
 
     @Override
     public List<ToolDefinition> listExternalTools() {
@@ -51,8 +54,10 @@ public class DefaultToolRuntime implements ToolRuntime {
         return internalToolCatalog.listTerminalTools();
     }
 
+    /** 1、区分内部控制工具；2、校验外部参数；3、串行检查服务权限；4、恢复原始调用顺序。 */
     @Override
-    public List<PreparedToolExecution> prepareExecutions(List<ToolCallValidationResult> decisions) {
+    public List<PreparedToolExecution> prepareExecutions(UserRequestContext user,
+        List<ToolCallValidationResult> decisions) {
         List<ToolCallValidationResult> externalDecisions = new ArrayList<>();
         List<PreparedToolExecution> prepared = new ArrayList<>();
         for (ToolCallValidationResult decision : decisions) {
@@ -63,7 +68,7 @@ public class DefaultToolRuntime implements ToolRuntime {
             }
         }
         if (!externalDecisions.isEmpty()) {
-            prepared.addAll(mcpToolService.prepareExecutions(externalDecisions));
+            prepared.addAll(permissionService.authorize(user, mcpToolService.prepareExecutions(externalDecisions)));
         }
         return reorder(decisions, prepared);
     }

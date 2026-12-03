@@ -1,0 +1,305 @@
+{
+  "allNotExecuted": {
+    "toolSummary": {
+      "callCount": 2,
+      "succeededCount": 0,
+      "nonSuccessCount": 2,
+      "executionSuccessRate": {
+        "value": null,
+        "unit": "ratio",
+        "state": "NO_DATA",
+        "sampleCount": 0,
+        "missingCount": 0,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.766245Z",
+        "numerator": 0,
+        "denominator": 0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      }
+    },
+    "compression": {
+      "state": "NOT_COLLECTED",
+      "triggerCount": null,
+      "completedCount": 0,
+      "activeCount": 0,
+      "totalDurationMs": null,
+      "durationRatio": {
+        "value": null,
+        "unit": "ratio",
+        "state": "NOT_COLLECTED",
+        "sampleCount": 0,
+        "missingCount": 0,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.769582Z",
+        "numerator": null,
+        "denominator": 10000.0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      },
+      "missingCount": 1,
+      "firstNodeId": null
+    }
+  },
+  "missingStart": {
+    "toolSummary": {
+      "callCount": 2,
+      "succeededCount": 1,
+      "nonSuccessCount": 1,
+      "executionSuccessRate": {
+        "value": null,
+        "unit": "ratio",
+        "state": "PARTIAL",
+        "sampleCount": 0,
+        "missingCount": 2,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.802222Z",
+        "numerator": 0,
+        "denominator": 0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      }
+    },
+    "compression": {
+      "state": "NOT_COLLECTED",
+      "triggerCount": null,
+      "completedCount": 0,
+      "activeCount": 0,
+      "totalDurationMs": null,
+      "durationRatio": {
+        "value": null,
+        "unit": "ratio",
+        "state": "NOT_COLLECTED",
+        "sampleCount": 0,
+        "missingCount": 0,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.806364Z",
+        "numerator": null,
+        "denominator": 10000.0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      },
+      "missingCount": 1,
+      "firstNodeId": null
+    }
+  },
+  "lostTerminal": {
+    "toolSummary": {
+      "callCount": 0,
+      "succeededCount": 0,
+      "nonSuccessCount": 0,
+      "executionSuccessRate": {
+        "value": null,
+        "unit": "ratio",
+        "state": "NO_DATA",
+        "sampleCount": 0,
+        "missingCount": 0,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.843379Z",
+        "numerator": 0,
+        "denominator": 0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      }
+    },
+    "compression": {
+      "state": "PARTIAL",
+      "triggerCount": 1,
+      "completedCount": 0,
+      "activeCount": 0,
+      "totalDurationMs": null,
+      "durationRatio": {
+        "value": null,
+        "unit": "ratio",
+        "state": "PARTIAL",
+        "sampleCount": 0,
+        "missingCount": 1,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.847422Z",
+        "numerator": null,
+        "denominator": 10000.0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      },
+      "missingCount": 1,
+      "firstNodeId": "stage:0436d86f-823b-4fdf-860f-14102b413619"
+    }
+  },
+  "overlap": {
+    "toolSummary": {
+      "callCount": 0,
+      "succeededCount": 0,
+      "nonSuccessCount": 0,
+      "executionSuccessRate": {
+        "value": null,
+        "unit": "ratio",
+        "state": "NO_DATA",
+        "sampleCount": 0,
+        "missingCount": 0,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.881189Z",
+        "numerator": 0,
+        "denominator": 0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      }
+    },
+    "compression": {
+      "state": "PARTIAL",
+      "triggerCount": 2,
+      "completedCount": 2,
+      "activeCount": 0,
+      "totalDurationMs": 16000,
+      "durationRatio": {
+        "value": null,
+        "unit": "ratio",
+        "state": "PARTIAL",
+        "sampleCount": 0,
+        "missingCount": 1,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.884957Z",
+        "numerator": 16000,
+        "denominator": 10000.0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      },
+      "missingCount": 1,
+      "firstNodeId": "stage:45c853c0-12ea-43f7-bee6-7c01bb991adf"
+    }
+  },
+  "zero": {
+    "toolSummary": {
+      "callCount": 0,
+      "succeededCount": 0,
+      "nonSuccessCount": 0,
+      "executionSuccessRate": {
+        "value": null,
+        "unit": "ratio",
+        "state": "NO_DATA",
+        "sampleCount": 0,
+        "missingCount": 0,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.920107Z",
+        "numerator": 0,
+        "denominator": 0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      }
+    },
+    "compression": {
+      "state": "PARTIAL",
+      "triggerCount": 1,
+      "completedCount": 1,
+      "activeCount": 0,
+      "totalDurationMs": 0,
+      "durationRatio": {
+        "value": null,
+        "unit": "ratio",
+        "state": "PARTIAL",
+        "sampleCount": 0,
+        "missingCount": 1,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.923619Z",
+        "numerator": 0,
+        "denominator": 0.0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      },
+      "missingCount": 1,
+      "firstNodeId": "stage:dcd1eb3b-aebf-4458-9866-8ddca61dd93e"
+    }
+  },
+  "long": {
+    "toolSummary": {
+      "callCount": 0,
+      "succeededCount": 0,
+      "nonSuccessCount": 0,
+      "executionSuccessRate": {
+        "value": null,
+        "unit": "ratio",
+        "state": "NO_DATA",
+        "sampleCount": 0,
+        "missingCount": 0,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.969591Z",
+        "numerator": 0,
+        "denominator": 0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      }
+    },
+    "compression": {
+      "state": "OK",
+      "triggerCount": 1,
+      "completedCount": 1,
+      "activeCount": 0,
+      "totalDurationMs": 1500,
+      "durationRatio": {
+        "value": 0.15,
+        "unit": "ratio",
+        "state": "OK",
+        "sampleCount": 1,
+        "missingCount": 0,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:02.975377Z",
+        "numerator": 1500,
+        "denominator": 10000.0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      },
+      "missingCount": 0,
+      "firstNodeId": "stage:244a8a00-06bf-4102-bec6-80afb8c677e7"
+    }
+  },
+  "crossWindow": {
+    "toolSummary": {
+      "callCount": 1,
+      "succeededCount": 1,
+      "nonSuccessCount": 0,
+      "executionSuccessRate": {
+        "value": 1.0,
+        "unit": "ratio",
+        "state": "OK",
+        "sampleCount": 1,
+        "missingCount": 0,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:03.011444Z",
+        "numerator": 1,
+        "denominator": 1,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      }
+    },
+    "compression": {
+      "state": "NOT_COLLECTED",
+      "triggerCount": null,
+      "completedCount": 0,
+      "activeCount": 0,
+      "totalDurationMs": null,
+      "durationRatio": {
+        "value": null,
+        "unit": "ratio",
+        "state": "NOT_COLLECTED",
+        "sampleCount": 0,
+        "missingCount": 0,
+        "watermark": null,
+        "checkedAt": "2026-11-23T07:32:03.015104Z",
+        "numerator": null,
+        "denominator": 10000.0,
+        "method": "DATABASE",
+        "scope": "TENANT"
+      },
+      "missingCount": 1,
+      "firstNodeId": null
+    }
+  },
+  "longPaging": {
+    "count": 59,
+    "focusedOutsideFirstPage": true
+  },
+  "crossWindowIds": [
+    "df2c9263-845a-4e35-baed-ecdd34199dd5"
+  ],
+  "changedCursorStatus": 400,
+  "otherTenantStatus": 404
+}

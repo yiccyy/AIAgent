@@ -28,7 +28,9 @@ class DevopsEndToEndEvaluationTests {
         Map.entry("query_moni", "query_moni"),
         Map.entry("query_moni_http", "query_moni_http"),
         Map.entry("query_service_release_history", "query_service_release_history"),
-        Map.entry("query_paladin_config", "query_paladin_config"));
+        Map.entry("query_paladin_config", "query_paladin_config"),
+        Map.entry("search_code", "search_code"),
+        Map.entry("read_code_file", "read_code_file"));
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final DevopsMockDataService mockDataService = new DevopsMockDataService(objectMapper);
@@ -41,14 +43,22 @@ class DevopsEndToEndEvaluationTests {
         Map<String, JsonNode> caseById = indexCases(cases.path("cases"));
         JsonNode entryCases = read("入口服务端到端开发集.json").path("cases");
         caseById.putAll(indexCases(entryCases));
+        JsonNode blindCases = read("盲测新增开发集/公开题面.json").path("cases");
+        caseById.putAll(indexCases(blindCases));
 
-        assertThat(caseById).hasSize(42);
+        assertThat(caseById).hasSize(49);
         for (JsonNode suite : suites.path("suites")) {
             for (JsonNode caseId : suite.path("case_ids")) {
                 assertThat(caseById).containsKey(caseId.asText());
             }
         }
         for (JsonNode item : cases.path("cases")) {
+            for (JsonNode tool : item.path("required_tools")) {
+                assertThat(PYTHON_TO_JAVA_TOOL_NAMES).containsKey(tool.asText());
+            }
+        }
+        JsonNode blindAnswers = read("盲测新增开发集/私有判定.json").path("cases");
+        for (JsonNode item : blindAnswers) {
             for (JsonNode tool : item.path("required_tools")) {
                 assertThat(PYTHON_TO_JAVA_TOOL_NAMES).containsKey(tool.asText());
             }

@@ -3,6 +3,7 @@ package com.aiagent.agent.config.properties;
 import com.aiagent.agent.config.properties.AppProperties.DatabaseOperationProperties;
 import com.aiagent.agent.config.properties.AppProperties.ConversationProperties;
 import com.aiagent.agent.config.properties.AppProperties.AgentTaskProperties;
+import com.aiagent.agent.config.properties.AppProperties.AgentLoopProperties;
 import com.aiagent.agent.config.properties.AppProperties.ToolExecutionProperties;
 import com.aiagent.agent.config.properties.AppProperties.ModelExecutionProperties;
 import com.aiagent.agent.config.properties.AppProperties.ToolCallProperties;
@@ -10,6 +11,7 @@ import com.aiagent.agent.config.properties.AppProperties.McpToolRegistryProperti
 import com.aiagent.agent.config.properties.AppProperties.UserContextProperties;
 import com.aiagent.agent.config.properties.AppProperties.AgentPromptProperties;
 import com.aiagent.agent.config.properties.AppProperties.LlmProperties;
+import com.aiagent.agent.config.properties.AppProperties.TitleModelProperties;
 import com.aiagent.agent.config.model.ModelExecutionScheduler;
 import com.aiagent.agent.config.task.TaskHeartbeatScheduler;
 import com.aiagent.agent.config.tool.McpToolDiscoveryScheduler;
@@ -50,6 +52,12 @@ public class AppPropertiesBeansConfiguration {
         return properties.getTask();
     }
 
+    /** 1、读取根配置；2、暴露 Agent 主循环业务预算。 */
+    @Bean
+    public AgentLoopProperties agentLoopProperties(AppProperties properties) {
+        return properties.getAgentLoop();
+    }
+
     @Bean
     public AppProperties.ToolExecutionProperties toolExecutionProperties(AppProperties properties) {
         return properties.getToolExecution();
@@ -65,6 +73,12 @@ public class AppPropertiesBeansConfiguration {
     @Bean
     public LlmProperties llmProperties(AppProperties properties) {
         return properties.getLlm();
+    }
+
+    /** 1、读取标题模型配置；2、只向标题适配器暴露小模型选择。 */
+    @Bean
+    public TitleModelProperties titleModelProperties(AppProperties properties) {
+        return properties.getTitleModel();
     }
 
     /** 1、读取模型线程池配置；2、注册独立调度器；3、由 Spring 负责生命周期关闭。 */

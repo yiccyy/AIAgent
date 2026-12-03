@@ -1,0 +1,486 @@
+{
+  "range": {
+    "executionOnly": false,
+    "toolName": "",
+    "mode": "ALL",
+    "timeField": "STARTED_AT",
+    "sourceStatus": "",
+    "source": "TASK",
+    "to": "2026-11-23T07:14:20.707394Z",
+    "from": "2026-11-23T06:09:20.171919Z"
+  },
+  "asOf": "2026-11-23T07:32:01.498053Z",
+  "metrics": {
+    "M01": {
+      "value": 8,
+      "unit": "count",
+      "state": "OK",
+      "sampleCount": 8,
+      "missingCount": 0,
+      "watermark": "2026-11-23T07:09:30.171919Z",
+      "checkedAt": "2026-11-23T07:32:01.375451Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "M02": {
+      "value": 0.7142857142857143,
+      "unit": "ratio",
+      "state": "OK",
+      "sampleCount": 7,
+      "missingCount": 0,
+      "watermark": "2026-11-23T07:09:30.171919Z",
+      "checkedAt": "2026-11-23T07:32:01.375464Z",
+      "numerator": 5,
+      "denominator": 7,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "taskStates": [
+      {
+        "status": "FAILED",
+        "count": 2
+      },
+      {
+        "status": "COMPLETED",
+        "count": 5
+      }
+    ],
+    "M03": {
+      "value": 1,
+      "unit": "count",
+      "state": "OK",
+      "sampleCount": 1,
+      "missingCount": 0,
+      "watermark": "2026-11-23T07:09:30.171919Z",
+      "checkedAt": "2026-11-23T07:32:01.377732Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "M04": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": "2026-11-23T07:09:30.171919Z",
+      "checkedAt": "2026-11-23T07:32:01.386315Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "M05": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": "2026-11-23T07:09:30.171919Z",
+      "checkedAt": "2026-11-23T07:32:01.389031Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "M06": {
+      "value": null,
+      "unit": "ms",
+      "state": "PARTIAL",
+      "sampleCount": 0,
+      "missingCount": 7,
+      "watermark": "2026-11-23T07:09:30.171919Z",
+      "checkedAt": "2026-11-23T07:32:01.392163Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "HISTOGRAM",
+      "scope": "TENANT",
+      "p50": null,
+      "p95": null
+    },
+    "M07": {
+      "value": 10000,
+      "unit": "ms",
+      "state": "OK",
+      "sampleCount": 7,
+      "missingCount": 0,
+      "watermark": "2026-11-23T07:09:30.171919Z",
+      "checkedAt": "2026-11-23T07:32:01.396590Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "HISTOGRAM",
+      "scope": "TENANT",
+      "p50": 10000,
+      "p95": 10000
+    },
+    "M08": {
+      "value": null,
+      "unit": "ms",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": "2026-11-22T10:00:09.200Z",
+      "checkedAt": "2026-11-23T07:32:01.405161Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "HISTOGRAM",
+      "scope": "TENANT",
+      "p50": null,
+      "p95": null
+    },
+    "modelFirstText": {
+      "value": null,
+      "unit": "ms",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": "2026-11-22T10:00:09.200Z",
+      "checkedAt": "2026-11-23T07:32:01.409932Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "HISTOGRAM",
+      "scope": "TENANT",
+      "p50": null,
+      "p95": null
+    },
+    "modelCallCount": {
+      "value": 0,
+      "unit": "count",
+      "state": "OK",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": "2026-11-22T10:00:09.200Z",
+      "checkedAt": "2026-11-23T07:32:01.417857Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "modelStates": [],
+    "M09": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": "2026-11-22T10:00:09.200Z",
+      "checkedAt": "2026-11-23T07:32:01.421498Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "usageCoverage": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": "2026-11-22T10:00:09.200Z",
+      "checkedAt": "2026-11-23T07:32:01.421535Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "M17": {
+      "value": null,
+      "unit": "token",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": "2026-11-22T10:00:09.200Z",
+      "checkedAt": "2026-11-23T07:32:01.421541Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "M10": {
+      "value": 6,
+      "unit": "count",
+      "state": "OK",
+      "sampleCount": 6,
+      "missingCount": 0,
+      "watermark": "2026-11-23T07:09:23.671919Z",
+      "checkedAt": "2026-11-23T07:32:01.436428Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "toolStates": [
+      {
+        "status": "SUCCEEDED",
+        "count": 1
+      },
+      {
+        "status": "FAILED",
+        "count": 1
+      },
+      {
+        "status": "TIMEOUT",
+        "count": 1
+      },
+      {
+        "status": "UNKNOWN",
+        "count": 1
+      },
+      {
+        "status": "REJECTED",
+        "count": 1
+      },
+      {
+        "status": "CANCELLED",
+        "count": 1
+      }
+    ],
+    "M11": {
+      "value": 500,
+      "unit": "ms",
+      "state": "OK",
+      "sampleCount": 4,
+      "missingCount": 0,
+      "watermark": "2026-11-23T07:09:23.671919Z",
+      "checkedAt": "2026-11-23T07:32:01.441273Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "HISTOGRAM",
+      "scope": "TENANT",
+      "p50": 500,
+      "p95": 500
+    },
+    "toolExecutionSuccessRate": {
+      "value": 0.25,
+      "unit": "ratio",
+      "state": "PARTIAL",
+      "sampleCount": 4,
+      "missingCount": 0,
+      "watermark": "2026-11-23T07:09:23.671919Z",
+      "checkedAt": "2026-11-23T07:32:01.444527Z",
+      "numerator": 1,
+      "denominator": 4,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "toolRanking": [
+      {
+        "name": "controlled_tool",
+        "count": 6,
+        "succeeded": 1,
+        "executionCount": 4,
+        "executionSucceeded": 1,
+        "averageMs": 375.0,
+        "executionSuccessRate": {
+          "value": 0.25,
+          "unit": "ratio",
+          "state": "PARTIAL",
+          "sampleCount": 4,
+          "missingCount": 0,
+          "watermark": "2026-11-23T07:09:23.671919Z",
+          "checkedAt": "2026-11-23T07:32:01.447996Z",
+          "numerator": 1,
+          "denominator": 4,
+          "method": "DATABASE",
+          "scope": "TENANT"
+        }
+      }
+    ],
+    "stages": [
+      {
+        "type": "CONTEXT_COMPRESS",
+        "count": 10,
+        "averageMs": 2833.3333,
+        "failed": 2
+      }
+    ],
+    "M12": {
+      "value": 30000,
+      "unit": "ms",
+      "state": "PARTIAL",
+      "sampleCount": 6,
+      "missingCount": 1,
+      "watermark": "2026-11-23T07:09:27.171919Z",
+      "checkedAt": "2026-11-23T07:32:01.458787Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "HISTOGRAM",
+      "scope": "TENANT",
+      "p50": 1000,
+      "p95": 30000
+    },
+    "contextSavingsRate": {
+      "value": 0.6666666666666666,
+      "unit": "ratio",
+      "state": "OK",
+      "sampleCount": 48000,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.464167Z",
+      "numerator": 32000,
+      "denominator": 48000,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "contextBudget": 8000.0,
+    "contextRejected": 2,
+    "M13": {
+      "value": null,
+      "unit": "ms",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": "2026-11-23T07:09:27.171919Z",
+      "checkedAt": "2026-11-23T07:32:01.466878Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "HISTOGRAM",
+      "scope": "TENANT",
+      "p50": null,
+      "p95": null
+    },
+    "searchTypes": [],
+    "searchEmptyRate": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.469527Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "searchFailureRate": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.469548Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "M14": {
+      "value": 0,
+      "unit": "count",
+      "state": "OK",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": "2026-11-23T07:09:27.171919Z",
+      "checkedAt": "2026-11-23T07:32:01.478689Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "oldestEventSeconds": null,
+    "eventDispatchMs": {
+      "value": null,
+      "unit": "ms",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.483508Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "HISTOGRAM",
+      "scope": "TENANT",
+      "p50": null,
+      "p95": null
+    },
+    "heartbeatOverdue": {
+      "value": 0,
+      "unit": "count",
+      "state": "OK",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.485871Z",
+      "numerator": null,
+      "denominator": null,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "M15": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.490809Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "feedbackCoverage": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.493462Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "M16": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.495725Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    }
+  },
+  "sources": [
+    {
+      "source": "TASK_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.400614Z",
+      "watermark": "2026-11-23T07:09:30.171919Z"
+    },
+    {
+      "source": "MODEL_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.430502Z",
+      "watermark": "2026-11-22T10:00:09.200Z"
+    },
+    {
+      "source": "TOOL_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.450613Z",
+      "watermark": "2026-11-23T07:09:23.671919Z"
+    },
+    {
+      "source": "STAGE_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.488559Z",
+      "watermark": "2026-11-23T07:09:27.171919Z"
+    },
+    {
+      "source": "QUALITY_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.498015Z",
+      "watermark": null
+    }
+  ]
+}

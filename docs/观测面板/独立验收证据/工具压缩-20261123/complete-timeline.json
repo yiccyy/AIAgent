@@ -1,0 +1,99 @@
+{
+  "items": [
+    {
+      "id": "task:start",
+      "kind": "TASK_START",
+      "label": "任务开始",
+      "parentId": null,
+      "modelRound": null,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "SUCCEEDED",
+      "startedAt": "2026-11-23T07:09:20.171919Z",
+      "completedAt": "2026-11-23T07:09:20.171919Z",
+      "durationMs": null,
+      "errorClass": null,
+      "details": {
+        "mode": "KNOWLEDGE"
+      },
+      "missingFields": []
+    },
+    {
+      "id": "stage:76ad3aaf-3abd-4cd0-b1d5-dbadb1a722f6",
+      "kind": "CONTEXT_COMPRESS",
+      "label": "上下文压缩",
+      "parentId": "model:1",
+      "modelRound": 1,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "SUCCEEDED",
+      "startedAt": "2026-11-23T07:09:21.171919Z",
+      "completedAt": "2026-11-23T07:09:23.171919Z",
+      "durationMs": 2000,
+      "errorClass": null,
+      "details": {
+        "taskStatus": "FAILED",
+        "tokenAfter": 4000,
+        "resultCount": null,
+        "tokenBefore": 12000,
+        "tokenBudget": 8000,
+        "recordedStatus": "SUCCEEDED"
+      },
+      "missingFields": []
+    },
+    {
+      "id": "stage:52120e3c-1c5d-47e7-855f-25d061f8811d",
+      "kind": "CONTEXT_COMPRESS",
+      "label": "上下文压缩",
+      "parentId": "model:3",
+      "modelRound": 3,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "FAILED",
+      "startedAt": "2026-11-23T07:09:27.171919Z",
+      "completedAt": "2026-11-23T07:09:28.171919Z",
+      "durationMs": 1000,
+      "errorClass": null,
+      "details": {
+        "taskStatus": "FAILED",
+        "tokenAfter": null,
+        "resultCount": null,
+        "tokenBefore": 12000,
+        "tokenBudget": 8000,
+        "recordedStatus": "FAILED"
+      },
+      "missingFields": []
+    },
+    {
+      "id": "task:end",
+      "kind": "TASK_END",
+      "label": "任务结束",
+      "parentId": null,
+      "modelRound": null,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "FAILED",
+      "startedAt": "2026-11-23T07:09:30.171919Z",
+      "completedAt": "2026-11-23T07:09:30.171919Z",
+      "durationMs": null,
+      "errorClass": null,
+      "details": {
+        "outcome": null,
+        "currentStage": null
+      },
+      "missingFields": []
+    }
+  ],
+  "nextCursor": null,
+  "snapshotAt": "2026-11-23T07:32:01.702951Z",
+  "state": "OK",
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.712228Z",
+      "watermark": null
+    }
+  ],
+  "focusedNode": null
+}

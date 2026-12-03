@@ -36,7 +36,7 @@ public class ToolResultSnapshotToolProvider {
     /** 返回快照回读工具定义，模型只有拿到快照 key 后才应调用该工具。 */
     public List<ToolDefinition> getTools() {
         return List.of(new ToolDefinition(READ_TOOL_RESULT_SNAPSHOT,
-            "按大工具结果提供的快照 key 分页读取原始结果片段，不会重新查询线上系统",
+            "按工具结果提供的快照 key 分页读取原始结果片段，不会重新查询线上系统",
             readSchema()));
     }
 

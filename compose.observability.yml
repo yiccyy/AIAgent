@@ -1,0 +1,96 @@
+# 独立本地观测环境使用专用卷，不复用或重置原业务数据卷。
+name: aiagent-observability
+# 使用已验证的镜像摘要，版本标签仅供人阅读，不依赖可变标签重新解析。
+x-elasticsearch-image: &elasticsearch-image >-
+  docker.elastic.co/elasticsearch/elasticsearch@sha256:851ff5f9615ab7d2f00931114f6db32850f0208ec9fe7e841f135ac78f5f13d5
+services:
+  mysql:
+    image: mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+    environment:
+      MYSQL_DATABASE: aiagent
+      MYSQL_USER: aiagent
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_password
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+    ports:
+      - "127.0.0.1:23306:3306"
+    volumes:
+      - observation-mysql:/var/lib/mysql
+    secrets:
+      - mysql_password
+      - mysql_root_password
+      - mysql_client
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    ports:
+      - "127.0.0.1:26379:6379"
+    volumes:
+      - observation-redis:/data
+      - ./.local/observability/redis.conf:/usr/local/etc/redis/redis.conf:ro
+  elasticsearch:
+    image: *elasticsearch-image
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:29200:9200"
+    volumes:
+      - observation-elasticsearch:/usr/share/elasticsearch/data
+  prometheus:
+    image: prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.config.file=/run/secrets/prometheus_web
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "127.0.0.1:19090:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - observation-prometheus:/prometheus
+    secrets:
+      - prometheus_web
+      - prometheus_password
+  grafana:
+    image: grafana/grafana:12.2.1@sha256:35c41e0fd0295f5d0ee5db7e780cf33506abfaf47686196f825364889dee878b
+    environment:
+      GF_SECURITY_ADMIN_USER: observer
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:13000:3000"
+    volumes:
+      - observation-grafana:/var/lib/grafana
+      - ./observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./.local/observability/grafana-datasource.yml:/etc/grafana/provisioning/datasources/aiagent.yml:ro
+    secrets:
+      - grafana_password
+volumes:
+  observation-mysql:
+  observation-redis:
+  observation-prometheus:
+  observation-elasticsearch:
+  observation-grafana:
+secrets:
+  prometheus_password:
+    file: ./.local/observability/prometheus-password
+  grafana_password:
+    file: ./.local/observability/grafana-password
+  mysql_client:
+    file: ./.local/observability/mysql-client.cnf
+  mysql_password:
+    file: ./.local/observability/mysql-password
+  mysql_root_password:
+    file: ./.local/observability/mysql-root-password
+  admin_password:
+    file: ./.local/observability/admin-password
+  prometheus_web:
+    file: ./.local/observability/prometheus-web.yml

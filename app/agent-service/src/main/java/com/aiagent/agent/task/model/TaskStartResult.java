@@ -20,6 +20,7 @@ public final class TaskStartResult {
     private final ConversationMessageEntity userMessage;
     private final ConversationMessageEntity assistantMessage;
     private final boolean existingTask;
+    private final boolean titleGenerationNeeded;
 
     public TaskStartResult(AgentTaskEntity task, ConversationMessageEntity systemMessage,
         ConversationMessageEntity userMessage, ConversationMessageEntity assistantMessage,
@@ -30,6 +31,7 @@ public final class TaskStartResult {
         this.userMessage = userMessage;
         this.assistantMessage = assistantMessage;
         this.existingTask = existingTask;
+        this.titleGenerationNeeded = false;
     }
 
     public TaskStartResult(AgentTaskEntity task, ConversationMode mode,
@@ -41,6 +43,21 @@ public final class TaskStartResult {
         this.userMessage = userMessage;
         this.assistantMessage = assistantMessage;
         this.existingTask = existingTask;
+        this.titleGenerationNeeded = false;
+    }
+
+    /** 创建包含自动标题决策的新任务结果。 */
+    private TaskStartResult(AgentTaskEntity task, ConversationMode mode,
+        ConversationMessageEntity systemMessage, ConversationMessageEntity userMessage,
+        ConversationMessageEntity assistantMessage, boolean existingTask,
+        boolean titleGenerationNeeded) {
+        this.task = task;
+        this.mode = mode;
+        this.systemMessage = systemMessage;
+        this.userMessage = userMessage;
+        this.assistantMessage = assistantMessage;
+        this.existingTask = existingTask;
+        this.titleGenerationNeeded = titleGenerationNeeded;
     }
 
     /** 1、接收新任务和基础消息；2、标记为本次请求新建的任务。 */
@@ -56,6 +73,14 @@ public final class TaskStartResult {
         return new TaskStartResult(task, mode, systemMessage, userMessage, assistantMessage, false);
     }
 
+    /** 1、接收新任务；2、记录是否需要异步生成语义标题。 */
+    public static TaskStartResult created(AgentTaskEntity task, ConversationMode mode,
+        ConversationMessageEntity systemMessage, ConversationMessageEntity userMessage,
+        ConversationMessageEntity assistantMessage, boolean titleGenerationNeeded) {
+        return new TaskStartResult(task, mode, systemMessage, userMessage, assistantMessage,
+            false, titleGenerationNeeded);
+    }
+
     /** 1、接收已有任务；2、标记为重复请求，不重复创建消息。 */
     public static TaskStartResult existing(AgentTaskEntity task) {
         return new TaskStartResult(task, null, null, null, true);
@@ -67,4 +92,5 @@ public final class TaskStartResult {
     public ConversationMessageEntity userMessage() { return userMessage; }
     public ConversationMessageEntity assistantMessage() { return assistantMessage; }
     public boolean existingTask() { return existingTask; }
+    public boolean titleGenerationNeeded() { return titleGenerationNeeded; }
 }

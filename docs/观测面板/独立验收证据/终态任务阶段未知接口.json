@@ -1,0 +1,102 @@
+{
+  "items": [
+    {
+      "id": "task:start",
+      "kind": "TASK_START",
+      "label": "任务开始",
+      "parentId": null,
+      "modelRound": null,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "SUCCEEDED",
+      "startedAt": "2026-11-19T07:07:15.150375Z",
+      "completedAt": "2026-11-19T07:07:15.150375Z",
+      "durationMs": null,
+      "errorClass": null,
+      "details": {
+        "mode": "KNOWLEDGE"
+      },
+      "missingFields": []
+    },
+    {
+      "id": "stage:9bca9b4b-5640-475d-b244-7dd6adbcf23f",
+      "kind": "CONTEXT_PREPARE",
+      "label": "上下文准备",
+      "parentId": "task:start",
+      "modelRound": null,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "UNKNOWN",
+      "startedAt": "2026-11-19T07:07:17.150375Z",
+      "completedAt": null,
+      "durationMs": null,
+      "errorClass": "STAGE_RESULT_UNKNOWN",
+      "details": {
+        "taskStatus": "COMPLETED",
+        "tokenAfter": null,
+        "resultCount": null,
+        "tokenBefore": null,
+        "tokenBudget": null,
+        "recordedStatus": "RUNNING"
+      },
+      "missingFields": [
+        "completedAt"
+      ]
+    },
+    {
+      "id": "task:end",
+      "kind": "TASK_END",
+      "label": "任务结束",
+      "parentId": null,
+      "modelRound": null,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "COMPLETED",
+      "startedAt": "2026-11-19T07:07:30.150375Z",
+      "completedAt": "2026-11-19T07:07:30.150375Z",
+      "durationMs": null,
+      "errorClass": null,
+      "details": {
+        "outcome": "CONTINUE",
+        "currentStage": null
+      },
+      "missingFields": []
+    }
+  ],
+  "nextCursor": null,
+  "snapshotAt": "2026-11-19T07:10:08.526319Z",
+  "state": "PARTIAL",
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "PARTIAL",
+      "checkedAt": "2026-11-19T07:10:08.541746Z",
+      "watermark": null
+    }
+  ],
+  "focusedNode": {
+    "id": "stage:9bca9b4b-5640-475d-b244-7dd6adbcf23f",
+    "kind": "CONTEXT_PREPARE",
+    "label": "上下文准备",
+    "parentId": "task:start",
+    "modelRound": null,
+    "batchNo": null,
+    "toolCallId": null,
+    "status": "UNKNOWN",
+    "startedAt": "2026-11-19T07:07:17.150375Z",
+    "completedAt": null,
+    "durationMs": null,
+    "errorClass": "STAGE_RESULT_UNKNOWN",
+    "details": {
+      "taskStatus": "COMPLETED",
+      "tokenAfter": null,
+      "resultCount": null,
+      "tokenBefore": null,
+      "tokenBudget": null,
+      "recordedStatus": "RUNNING"
+    },
+    "missingFields": [
+      "completedAt"
+    ]
+  }
+}

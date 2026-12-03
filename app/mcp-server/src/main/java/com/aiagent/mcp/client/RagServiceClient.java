@@ -2,7 +2,6 @@ package com.aiagent.mcp.client;
 
 import com.aiagent.mcp.config.properties.AppProperties.RagClientProperties;
 
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,19 +23,31 @@ public class RagServiceClient {
 
     /** 指向 rag-service 的 HTTP 客户端，不承载检索业务逻辑。 */
     private final RestClient restClient;
-    /** 单次 RAG RPC 最大等待时间，超时后由上层映射为 UNKNOWN。 */
-    private final Duration requestTimeout;
     /** 知识答疑使用的服务端知识库标识，不通过 MCP 工具参数暴露给模型。 */
     private final String knowledgeBaseId;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public RagServiceClient(RagClientProperties properties) {
-        this.requestTimeout = properties.getRequestTimeout();
+        this(properties, defaultBuilder(properties));
+    }
+
+    /** 共享相同请求组装逻辑，允许包内契约测试使用不监听端口的 HTTP 请求工厂。 */
+    RagServiceClient(RagClientProperties properties, RestClient.Builder builder) {
         this.knowledgeBaseId = properties.getKnowledgeBaseId();
+        // 每次请求临时读取 MCP 身份，不能把某个用户保存在共享 RestClient 默认头中。
+        this.restClient = builder.baseUrl(properties.getBaseUrl())
+            .requestInterceptor((request, body, execution) -> {
+                McpUserContext.applyHeaders(request.getHeaders());
+                return execution.execute(request, body);
+            }).build();
+    }
+
+    /** 正常运行仍使用原有连接、读取超时，不由测试路径修改默认网络行为。 */
+    private static RestClient.Builder defaultBuilder(RagClientProperties properties) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(requestTimeout);
-        requestFactory.setReadTimeout(requestTimeout);
-        this.restClient = RestClient.builder().baseUrl(properties.getBaseUrl())
-            .requestFactory(requestFactory).build();
+        requestFactory.setConnectTimeout(properties.getRequestTimeout());
+        requestFactory.setReadTimeout(properties.getRequestTimeout());
+        return RestClient.builder().requestFactory(requestFactory);
     }
 
     /** 调用真实 rag-service 完成知识检索，并把下游结果转换为 MCP 工具可使用的 JSON。

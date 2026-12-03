@@ -1,0 +1,88 @@
+{
+  "overview": {
+    "status": 200,
+    "entered": 2,
+    "completed": [
+      {
+        "status": "COMPLETED",
+        "count": 4
+      }
+    ],
+    "tools": 7,
+    "toolStates": [
+      {
+        "status": "REJECTED",
+        "count": 5
+      },
+      {
+        "status": "SUCCEEDED",
+        "count": 2
+      }
+    ]
+  },
+  "taskStarted": {
+    "status": 200,
+    "tasks": [
+      {
+        "id": "63736e67-b03a-49df-868b-356aa24d8f09",
+        "status": "COMPLETED",
+        "node": null
+      },
+      {
+        "id": "73721c77-1ab5-422e-9bf1-06ab21d9ad9a",
+        "status": "COMPLETED",
+        "node": null
+      }
+    ]
+  },
+  "taskCompleted": {
+    "status": 200,
+    "tasks": [
+      {
+        "id": "63736e67-b03a-49df-868b-356aa24d8f09",
+        "status": "COMPLETED",
+        "node": null
+      },
+      {
+        "id": "73721c77-1ab5-422e-9bf1-06ab21d9ad9a",
+        "status": "COMPLETED",
+        "node": null
+      },
+      {
+        "id": "fc74ca26-7281-41e8-aed6-974c2acf5ce4",
+        "status": "COMPLETED",
+        "node": null
+      },
+      {
+        "id": "2d200ad9-cd97-4e72-9728-5f3ed5056b1e",
+        "status": "COMPLETED",
+        "node": null
+      }
+    ]
+  },
+  "toolAbnormal": {
+    "status": 200,
+    "tasks": [
+      {
+        "id": "63736e67-b03a-49df-868b-356aa24d8f09",
+        "status": "COMPLETED",
+        "node": "tool:call_01_aoNVd6bZxrw78CS17Bt50717"
+      },
+      {
+        "id": "73721c77-1ab5-422e-9bf1-06ab21d9ad9a",
+        "status": "COMPLETED",
+        "node": "tool:call_00_vv84Pmbx79DBTv0WGF814364"
+      },
+      {
+        "id": "fc74ca26-7281-41e8-aed6-974c2acf5ce4",
+        "status": "COMPLETED",
+        "node": "tool:call_00_lhM1yoMXoyVXflQY7Aaw3598"
+      },
+      {
+        "id": "2d200ad9-cd97-4e72-9728-5f3ed5056b1e",
+        "status": "COMPLETED",
+        "node": "tool:call_00_B7MaoIc5R8okb4oPzfCb4565"
+      }
+    ]
+  }
+}

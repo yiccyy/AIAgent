@@ -12,12 +12,16 @@ public class AgentTaskEntity {
 
     private String id;
     private String conversationId;
+    /** 创建任务时已知的会话事件位置，只在内存传递，不新增任务表字段。 */
+    private long contextEventSequence;
     private String problemId;
     private String tenantId;
     private String userId;
     private Long userMessageId;
     private Long assistantMessageId;
     private String idempotencyKey;
+    /** 提交参数哈希，防止同一幂等键对应不同问题。 */
+    private String requestHash;
     private String status;
     private String outcome;
     private String currentStage;

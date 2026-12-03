@@ -10,6 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.support.WebExchangeBindException;
 import org.springframework.web.server.ServerWebInputException;
 
@@ -29,7 +31,16 @@ public class GlobalExceptionHandler {
     /** 将请求字段校验异常转换为客户端可直接修正的统一错误响应。 */
     @ExceptionHandler(WebExchangeBindException.class)
     public ResponseEntity<ErrorResponse> handleBinding(WebExchangeBindException exception) {
-        String message = exception.getFieldErrors().stream()
+        return buildResponse(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", exception.getFieldErrors().stream()
+            .findFirst()
+            .map(error -> error.getField() + " " + error.getDefaultMessage())
+            .orElse("请求参数不合法"));
+    }
+
+    /** Spring MVC 使用该异常承载 @Valid 请求体校验失败，统一返回可修正的 400。 */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleMethodArgumentNotValid(MethodArgumentNotValidException exception) {
+        String message = exception.getBindingResult().getFieldErrors().stream()
             .findFirst()
             .map(error -> error.getField() + " " + error.getDefaultMessage())
             .orElse("请求参数不合法");
@@ -39,6 +50,12 @@ public class GlobalExceptionHandler {
     /** 将请求体解析失败转换为不暴露底层解析器细节的请求错误。 */
     @ExceptionHandler(ServerWebInputException.class)
     public ResponseEntity<ErrorResponse> handleUnreadableBody(ServerWebInputException exception) {
+        return buildResponse(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "请求体无法解析");
+    }
+
+    /** Spring MVC 请求体解析失败时不泄露底层解析器信息。 */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadableMvcBody(HttpMessageNotReadableException exception) {
         return buildResponse(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "请求体无法解析");
     }
 

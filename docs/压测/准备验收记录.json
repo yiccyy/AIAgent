@@ -1,0 +1,215 @@
+{
+  "date": "2026-11-20",
+  "status": "RUNTIME_BLOCKED",
+  "all_ready": false,
+  "load_test_started": false,
+  "real_model_calls": null,
+  "production_target": {
+    "cpu_cores": 8,
+    "memory_gb": 16,
+    "actual_container_limits_verified": false,
+    "capacity_measured": false
+  },
+  "source_logs": 600000,
+  "added_current_logs": 34,
+  "indexed_logs": 600034,
+  "indexed_query_verified": true,
+  "registered_mcp_tool_chain_verified": true,
+  "mcp_mvc_route_verified": true,
+  "real_http_verified": false,
+  "source_manifest": ".local/loadtest/prepared-v10/manifest.json",
+  "source_manifest_sha256": "40b60a0488a1f50fc77382689676f1b75ada7bdf2a06fabe287591cdfb15f87b",
+  "source_manifest_check_passed": false,
+  "tool_schema_hashes_verified": 18,
+  "java_test_runs": {
+    "mcp": {
+      "scope": "full mcp package",
+      "found": 51,
+      "passed": 49,
+      "environment_blocked": 2,
+      "reason": "Existing RagServiceClientTests require physical HttpServer listening, denied by environment",
+      "log": ".local/loadtest/java-checks-v3/runs/b2137b999be44bb3bc8cda733cb7beed.log"
+    },
+    "agent_critical_paths": {
+      "found": 71,
+      "passed": 71,
+      "log": ".local/loadtest/agent-checks-v1/runs/4470b3abced6451fa19aed4e8bcae565.log"
+    },
+    "agent_context": {
+      "found": 1,
+      "passed": 1,
+      "mcp_auto_client_disabled_for_isolation": true,
+      "log": ".local/loadtest/agent-checks-v1/runs/49fb9739b6a54301925a7073e20ab5c4.log"
+    },
+    "rag": {
+      "scope": "full rag package",
+      "found": 10,
+      "passed": 10,
+      "log": ".local/loadtest/rag-checks-v1/runs/e7339c0aa3c94304bc8976ede612e434.log"
+    }
+  },
+  "agent_mcp_bridge": {
+    "status": "PASS",
+    "transport": "in_process_stub",
+    "permission_backend": "test_double",
+    "real_agent_client": true,
+    "real_registered_mcp_handlers": true,
+    "real_indexed_logs": true,
+    "idempotency_verified": true,
+    "denied_before_mcp_call": true,
+    "real_network_verified": false,
+    "report": ".local/loadtest/agent-mcp-bridge-v1.json"
+  },
+  "knowledge": {
+    "documents": 48,
+    "chunks": 820,
+    "real_chunking_verified": true,
+    "embedding_calls": null,
+    "elasticsearch_imported": true,
+    "manifest": ".local/loadtest/knowledge-v1/manifest.json",
+    "manifest_sha256": "df5cffe8280fb332459d1765534d9d51951b6bebc9213d3f7c03324a4f9075a9",
+    "runtime_import_helper": "loadtest/prepare_knowledge_runtime.py",
+    "runtime_attempt": {
+      "report": ".local/loadtest/knowledge-runtime-v1/verification.json",
+      "verification": "FAIL",
+      "reason": "isolated RAG endpoint unavailable",
+      "document_import_requests_attempted": 0
+    },
+    "content_and_chunk_verification": ".local/loadtest/knowledge-runtime-v3/verification.json",
+    "vector_sample_verification": ".local/loadtest/knowledge-vector-check-v1.json",
+    "live_retrieval_verification": ".local/loadtest/rag-live-retrieval-v1.json"
+  },
+  "python_preparation_tests": {
+    "found": 16,
+    "passed": 16,
+    "log": ".local/loadtest/python-checks-v2.log"
+  },
+  "prepared_artifacts": [
+    {
+      "module": "agent-service",
+      "jar": ".local/loadtest/artifacts-v2/agent-service-prepared.jar",
+      "sha256": "a16f7c3111160a07dd44c6b3cf42f9160c04d452d0ca9d1a2fc67cd4d2eb61fd",
+      "build_report": ".local/loadtest/artifacts-v2/agent-service-prepared.build.json",
+      "build_report_sha256": "ce41e5b8d7031697d39283611857c063e496abced2a94abe594f4291d2ab89e5",
+      "build_type": "jdk_compiled_boot_layout",
+      "current_source_hashes_verified": true,
+      "boot_launcher_verified": true,
+      "gradle_build_verified": false,
+      "service_network_verified": false,
+      "source_and_jar_last_checked": "2026-11-18"
+    },
+    {
+      "module": "mcp-server",
+      "jar": ".local/loadtest/artifacts-v2/mcp-server-prepared.jar",
+      "sha256": "b881789ddbd7bbfa4ed09c63261b25edd17c46803bb7cd2db11312c0e9e18c13",
+      "build_report": ".local/loadtest/artifacts-v2/mcp-server-prepared.build.json",
+      "build_report_sha256": "6b905acf526bf6575d3ec0b931ce48381a6a681f48eec18b8fa60f065adda58f",
+      "build_type": "jdk_compiled_boot_layout",
+      "current_source_hashes_verified": true,
+      "boot_launcher_verified": true,
+      "gradle_build_verified": false,
+      "service_network_verified": false,
+      "source_and_jar_last_checked": "2026-11-18"
+    },
+    {
+      "module": "rag-service",
+      "jar": ".local/loadtest/artifacts-v2/rag-service-prepared.jar",
+      "sha256": "e6ab6cde7362d78181495dab3265b7bb8a83283c5e563c4dd453bef5eb09bbcd",
+      "build_report": ".local/loadtest/artifacts-v2/rag-service-prepared.build.json",
+      "build_report_sha256": "2077f9d3c894456008939484b85df3360526a6f86c3947f6e7525421f7c34272",
+      "build_type": "jdk_compiled_boot_layout",
+      "current_source_hashes_verified": true,
+      "boot_launcher_verified": true,
+      "gradle_build_verified": false,
+      "service_network_verified": false,
+      "source_and_jar_last_checked": "2026-11-18"
+    }
+  ],
+  "infrastructure": {
+    "compose_static_verified": true,
+    "services_started": false,
+    "configuration": ".local/loadtest/infra-v1/preparation.json",
+    "start_attempt": ".local/loadtest/infra-v1/start-attempt.json",
+    "live_preflight": ".local/loadtest/runtime-readiness-v1.json",
+    "dependency_ports_check": ".local/loadtest/dependency-ports-v2.json",
+    "latest_recheck": {
+      "checked_at": "2026-11-20T02:55:06.864779+00:00",
+      "all_ready": false,
+      "load_test_started": false,
+      "real_model_calls": 0,
+      "task_submitted": false,
+      "docker_cli_access": false,
+      "dependencies": {
+        "mysql_select_1": true,
+        "redis_authenticated_ping": true,
+        "elasticsearch_health": "green"
+      },
+      "application_health": {
+        "agent": "unreachable",
+        "mcp": "unreachable",
+        "rag": "unreachable"
+      },
+      "java_http_start": {
+        "verified": false,
+        "reason": "SocketException: Operation not permitted at Net.listen",
+        "evidence": ".local/loadtest/http-verification-v3/server.log",
+        "temporary_process_stopped": true
+      },
+      "source_manifest_check_passed": false,
+      "source_manifest_error": null
+    }
+  },
+  "http_attempt": ".local/loadtest/http-verification-v2/verification.json",
+  "formal_gradle_build": {
+    "verified": false,
+    "local_writable_gradle_home_attempted": true,
+    "blocker": "Restored environment still denies Java TCP listening; local writable Gradle cache did not resolve daemon startup",
+    "log": ".local/loadtest/gradle-build-attempt-v2.log"
+  },
+  "remaining": [
+    "Bind current source/build/configuration and high-density log dataset to the actual test deployment",
+    "Complete Agent tool-chain acceptance under the agreed permission integration arrangement",
+    "Discuss load-test plan with user before running pressure tests"
+  ],
+  "next_window_task": "docs/压测/运行环境接手任务.md",
+  "previous_record": ".local/loadtest/readiness-before-20261118.json",
+  "single_live_flow_attempt": {
+    "report": ".local/loadtest/single-flow-v1/verification.json",
+    "verification": "FAIL",
+    "stage": "create_conversation",
+    "error_type": "timeout",
+    "task_submission": "NOT_ATTEMPTED",
+    "real_model_calls": 0,
+    "mysql_connection_check": {
+      "port": 23306,
+      "connected": false,
+      "error_type": "ConnectionRefusedError"
+    }
+  },
+  "latest_runtime_recheck": ".local/loadtest/runtime-recheck-20261120.json",
+  "latest_start_attempt": ".local/loadtest/start-attempt-20261120.json",
+  "sandbox_escalation_rejected": true,
+  "real_model_call_count_verified": false,
+  "real_model_tasks_executed": 2,
+  "latest_single_task": {
+    "report": ".local/loadtest/single-flow-v3/verification.json",
+    "task_id": "2fd928f5-01f7-4d9e-9fa0-1eaf8acb07a7",
+    "runtime_flow": "PASS",
+    "sse_disconnect_resume": "PASS",
+    "full_tool_chain": "NOT_PASSED"
+  },
+  "startup_script_fix": {
+    "file": "scripts/run-observability.py",
+    "reason": "pnpm unavailable; which ignored runtime PATH",
+    "fallback": "Installed Node/Vite entry",
+    "regression_checks_passed": 3,
+    "vite_entry_verified": true
+  },
+  "latest_downstream_probe": ".local/loadtest/live-downstream-v1.json",
+  "current_application_health": {
+    "agent": "UP",
+    "mcp": "UP",
+    "rag": "UP",
+    "frontend": "HTTP 200"
+  }
+}

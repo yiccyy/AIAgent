@@ -1,18 +1,21 @@
 package com.aiagent.agent.conversation.service;
 
-import com.aiagent.agent.config.properties.AppProperties.ConversationProperties;
 import com.aiagent.agent.common.redis.AgentRedisKeys;
 import com.aiagent.agent.common.user.UserRequestContext;
+import com.aiagent.agent.config.properties.AppProperties.ConversationProperties;
+import com.aiagent.agent.config.properties.ConversationCacheProperties;
 import com.aiagent.agent.conversation.cache.ConversationCacheData;
 import com.aiagent.agent.conversation.cache.ConversationCacheMessage;
+import com.aiagent.agent.conversation.cache.RedisContextCache;
 import com.aiagent.agent.conversation.entity.ConversationEventEntity;
-
 import java.time.Clock;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
@@ -36,8 +39,8 @@ import tools.jackson.databind.ObjectMapper;
  *
  * 2、Hash（键 aiagent:conversation:{...}:metadata）：保存会话元数据，例如：
  * user_message_count       用户消息数量
- * last_cached_sequence     缓存覆盖到的最后消息序号
- * last_updated              最近更新时间
+ * last_sequence            缓存覆盖到的最后消息序号
+ * generation                本次更新的唯一标识
  * summary                   会话摘要
  * tool_summary              工具结果压缩摘要
  * last_summarized_sequence  摘要覆盖到的消息序号
@@ -52,67 +55,27 @@ public class ConversationCacheService {
 
     private final Clock clock;
 
-    private static final DefaultRedisScript<Long> APPEND_SCRIPT = new DefaultRedisScript<>("""
-        local currentSequence = redis.call('HGET', KEYS[2], 'last_cached_sequence')
-        if currentSequence and tonumber(currentSequence) >= tonumber(ARGV[4]) then
-            return redis.call('LLEN', KEYS[1])
-        end
-        redis.call('RPUSH', KEYS[1], ARGV[1])
-        redis.call('HINCRBY', KEYS[2], 'user_message_count', ARGV[2])
-        redis.call('HSET', KEYS[2], 'last_updated', ARGV[3])
-        redis.call('HSET', KEYS[2], 'cache_valid', 'true')
-        local lastSequence = redis.call('HGET', KEYS[2], 'last_cached_sequence')
-        if not lastSequence or tonumber(lastSequence) < tonumber(ARGV[4]) then
-            redis.call('HSET', KEYS[2], 'last_cached_sequence', ARGV[4])
-        end
-        redis.call('EXPIRE', KEYS[1], ARGV[5])
-        redis.call('EXPIRE', KEYS[2], ARGV[5])
-        return redis.call('LLEN', KEYS[1])
-        """, Long.class);
+    private static final DefaultRedisScript<Long> UPDATE_SUMMARY_SCRIPT =
+        RedisContextCache.script("summary", Long.class);
+    private ConversationCacheProperties limits = new ConversationCacheProperties();
 
-    private static final DefaultRedisScript<Long> REBUILD_SCRIPT = new DefaultRedisScript<>("""
-        local currentSequence = redis.call('HGET', KEYS[2], 'last_cached_sequence')
-        if currentSequence and tonumber(currentSequence) > tonumber(ARGV[3]) then
-            return 0
-        end
-        local currentSummarySequence = redis.call('HGET', KEYS[2], 'last_summarized_sequence')
-        local currentSummary = redis.call('HGET', KEYS[2], 'summary')
-        local currentToolSummary = redis.call('HGET', KEYS[2], 'tool_summary')
-        local keepCurrentSummary = currentSummarySequence
-            and tonumber(currentSummarySequence) > tonumber(ARGV[2])
-        redis.call('DEL', KEYS[1], KEYS[2])
-        for index = 8, #ARGV do
-            redis.call('RPUSH', KEYS[1], ARGV[index])
-        end
-        redis.call('HSET', KEYS[2], 'user_message_count', ARGV[1],
-            'last_cached_sequence', ARGV[3], 'last_updated', ARGV[5], 'cache_valid', 'true')
-        if keepCurrentSummary then
-            redis.call('HSET', KEYS[2], 'summary', currentSummary,
-                'tool_summary', currentToolSummary or '', 'last_summarized_sequence', currentSummarySequence)
-        elseif ARGV[6] ~= '' or ARGV[7] ~= '' then
-            redis.call('HSET', KEYS[2], 'summary', ARGV[6],
-                'tool_summary', ARGV[7], 'last_summarized_sequence', ARGV[2])
-        end
-        redis.call('EXPIRE', KEYS[1], ARGV[4])
-        redis.call('EXPIRE', KEYS[2], ARGV[4])
-        return 1
-        """, Long.class);
+    /** Redis 容量配置只在启动时绑定，两条上下文恢复路径共用同一保护。 */
+    @Autowired
+    public void configureCacheLimits(ConversationCacheProperties limits) {
+        this.limits = limits;
+    }
 
-    private static final DefaultRedisScript<Long> UPDATE_SUMMARY_SCRIPT = new DefaultRedisScript<>("""
-        local currentSequence = redis.call('HGET', KEYS[1], 'last_summarized_sequence')
-        if currentSequence and tonumber(currentSequence) > tonumber(ARGV[3]) then
-            return 0
-        end
-        if currentSequence and tonumber(currentSequence) == tonumber(ARGV[3]) and ARGV[2] == '' then
-            return 0
-        end
-        local currentToolSummary = redis.call('HGET', KEYS[1], 'tool_summary')
-        local toolSummary = ARGV[2] == '' and (currentToolSummary or '') or ARGV[2]
-        redis.call('HSET', KEYS[1], 'summary', ARGV[1], 'tool_summary', toolSummary,
-            'last_summarized_sequence', ARGV[3], 'last_updated', ARGV[4])
-        redis.call('EXPIRE', KEYS[1], ARGV[5])
-        return 1
-        """, Long.class);
+    /** 创建有界读写入口，沿用已有消息数和缓存保留时间配置。 */
+    private RedisContextCache store() {
+        return new RedisContextCache(redisTemplate, limits, properties.getMaxCachedMessages(),
+            properties.getCacheRetention());
+    }
+
+    /** 两个正式键保持原名，并且处于同一个 Redis Cluster 槽。 */
+    private List<String> keys(UserRequestContext userContext, String conversationId) {
+        return List.of(redisKeys.conversationMetadataKey(userContext, conversationId),
+            redisKeys.conversationMessagesKey(userContext, conversationId));
+    }
 
     private final StringRedisTemplate redisTemplate;
     private final AgentRedisKeys redisKeys;
@@ -122,7 +85,7 @@ public class ConversationCacheService {
     /**
      * 读取最近会话上下文，为 Agent 快速构建本轮模型输入提供缓存数据。
      *
-     * 执行步骤：1、从缓存尾部读取有限数量的消息；2、读取会话摘要信息；
+     * 执行步骤：1、校验容量并分批读取消息；2、确认摘要和消息属于同一版本；
      * 3、定位最近 N 轮；4、读取两类摘要；5、异常时返回空数据，由 MySQL 提供完整历史。
      */
     public Mono<ConversationCacheData> loadRecentMessagesReactive(UserRequestContext userContext,
@@ -137,53 +100,19 @@ public class ConversationCacheService {
      * 后续由 {@code buildCacheData} 组合成“最近消息 + 摘要”。
      */
     public ConversationCacheData loadRecentMessages(UserRequestContext userContext, String conversationId) {
-        String messagesKey = redisKeys.conversationMessagesKey(userContext, conversationId);
-        String metadataKey = redisKeys.conversationMetadataKey(userContext, conversationId);
         try {
-            List<String> messages = loadRecentMessageJson(messagesKey);
-            Map<String, String> metadata = new java.util.HashMap<>();
-            redisTemplate.opsForHash().entries(metadataKey).forEach((key, value) ->
-                metadata.put(String.valueOf(key), String.valueOf(value)));
-            return buildCacheData(messages, metadata);
+            return store().load(keys(userContext, conversationId))
+                .map(snapshot -> buildCacheData(snapshot.getEntries(), snapshot.getHeader()))
+                .orElseGet(ConversationCacheData::empty);
         } catch (RuntimeException exception) {
             return useEmptyDataAfterRedisFailure(conversationId, exception);
         }
     }
 
-    /** 1、从 List 尾部按批读取；2、找到足够的 user 轮边界后停止，避免整表读取。 */
-    private List<String> loadRecentMessageJson(String messagesKey) {
-        int batchSize = properties.getMaxCachedMessages();
-        List<String> olderMessages = new ArrayList<>();
-        int userCount = 0;
-        long end = -1;
-        while (true) {
-            long start = end - batchSize + 1;
-            List<String> batch = redisTemplate.opsForList().range(messagesKey, start, end);
-            if (batch == null || batch.isEmpty()) {
-                return List.copyOf(olderMessages);
-            }
-            List<String> combined = new ArrayList<>(batch.size() + olderMessages.size());
-            combined.addAll(batch);
-            combined.addAll(olderMessages);
-            userCount += countUserMessages(batch);
-            if (batch.size() < batchSize || userCount > properties.getRecentMessageRounds()) {
-                return List.copyOf(combined);
-            }
-            olderMessages = combined;
-            end = start - 1;
-        }
-    }
-
-    /** 1、解析当前批次角色；2、统计 user 轮边界。 */
-    private int countUserMessages(List<String> messages) {
-        return (int) messages.stream().map(this::readMessage)
-            .filter(message -> "USER".equals(message.role())).count();
-    }
-
     /**
-     * 原子重建会话缓存，避免并发请求看到半套消息或摘要元数据。
+     * 追加已经提交的会话消息，避免失效缓存被后续追加误恢复。
      *
-     * 执行步骤：1. 按顺序序列化消息；2. 逐条通过 Lua 原子追加；
+     * 执行步骤：1. 按顺序序列化消息；2. 检查容量并通过 Lua 原子追加；
      * 3. role=user 时增加轮次；4. 同时刷新 List 和 Hash 的七天 TTL。
      */
     public Mono<Void> appendMessagesReactive(UserRequestContext userContext, String conversationId,
@@ -204,13 +133,14 @@ public class ConversationCacheService {
         }
     }
 
-    /** 将 MySQL 已提交的事件追加到 Redis List，事件缓存失败不影响权威事件。 */
+    /** 知识答疑事件进入旧缓存；问题事件由问题缓存独立保存，避免重复占用内存。 */
     public void appendEvents(UserRequestContext userContext, String conversationId,
         List<ConversationEventEntity> events) {
         if (events == null || events.isEmpty()) {
             return;
         }
-        List<ConversationCacheMessage> messages = events.stream().map(ConversationCacheMessage::from).toList();
+        List<ConversationCacheMessage> messages = events.stream().filter(event -> event.getProblemId() == null)
+            .map(ConversationCacheMessage::from).toList();
         appendMessages(userContext, conversationId, messages);
     }
 
@@ -237,57 +167,55 @@ public class ConversationCacheService {
     /** 更新 Redis Hash 中的两个摘要，文本摘要为空时保留已有工具摘要。 */
     public void updateSummary(UserRequestContext userContext, String conversationId,
         String summary, String toolSummary, long lastSummarizedSequence) {
-        String key = redisKeys.conversationMetadataKey(userContext, conversationId);
-        List<String> arguments = List.of(summary == null ? "" : summary, toolSummary == null ? "" : toolSummary,
-            Long.toString(lastSummarizedSequence), clock.instant().toString(),
-            Long.toString(properties.getCacheRetention().toSeconds()));
+        String text = summary == null ? "" : summary;
+        String tools = toolSummary == null ? "" : toolSummary;
+        long size = (long) RedisContextCache.bytes(text) + RedisContextCache.bytes(tools) + 1024;
+        boolean fits = size <= limits.getMaxBytes();
+        List<String> arguments = List.of(fits ? text : "", fits ? tools : "", Long.toString(lastSummarizedSequence),
+            Long.toString(properties.getCacheRetention().toSeconds()), UUID.randomUUID().toString(),
+            Integer.toString(limits.getMaxBytes()), fits ? "1" : "0");
         try {
-            redisTemplate.execute(UPDATE_SUMMARY_SCRIPT, List.of(key), arguments.toArray());
+            redisTemplate.execute(UPDATE_SUMMARY_SCRIPT, keys(userContext, conversationId), arguments.toArray());
         } catch (RuntimeException exception) {
             markCacheInvalid(userContext, conversationId);
             ignoreCacheWriteFailureReactive(conversationId, exception);
         }
     }
 
-    /**
-     * 重建步骤：1、删除不完整缓存；2、从 MySQL 按顺序重新写入消息；
-     * 3、恢复摘要信息。
-     */
+    /** 重建兼容入口沿用同一条有界流程。 */
     public Mono<Void> rebuildCacheReactive(UserRequestContext userContext, String conversationId,
         List<ConversationCacheMessage> messages, String summary, long lastSummarizedSequence) {
-        String messagesKey = redisKeys.conversationMessagesKey(userContext, conversationId);
-        String metadataKey = redisKeys.conversationMetadataKey(userContext, conversationId);
-        List<String> arguments = buildRebuildArguments(messages, summary, "", lastSummarizedSequence);
-        return Mono.fromRunnable(() -> redisTemplate.execute(REBUILD_SCRIPT,
-            List.of(messagesKey, metadataKey), arguments.toArray()));
+        return rebuildCacheReactive(userContext, conversationId, messages, summary, "", lastSummarizedSequence);
     }
 
-    /** 重建缓存时同时恢复数据库中的工具摘要。 */
+    /** 分批暂存后一次发布，任何失败均保留数据库作为完整来源。 */
     public Mono<Void> rebuildCacheReactive(UserRequestContext userContext, String conversationId,
         List<ConversationCacheMessage> messages, String summary, String toolSummary, long lastSummarizedSequence) {
-        String messagesKey = redisKeys.conversationMessagesKey(userContext, conversationId);
-        String metadataKey = redisKeys.conversationMetadataKey(userContext, conversationId);
-        List<String> arguments = buildRebuildArguments(messages, summary, toolSummary, lastSummarizedSequence);
-        return Mono.fromRunnable(() -> redisTemplate.execute(REBUILD_SCRIPT,
-            List.of(messagesKey, metadataKey), arguments.toArray()));
+        return Mono.fromRunnable(() -> rebuildCache(userContext, conversationId, messages, summary,
+            toolSummary, lastSummarizedSequence));
     }
 
-    /** 原子重建缓存，供上下文构建流程使用。 */
+    /** 同步重建兼容入口，与响应式入口共用容量检查。 */
     public void rebuildCache(UserRequestContext userContext, String conversationId,
         List<ConversationCacheMessage> messages, String summary, long lastSummarizedSequence) {
-        String messagesKey = redisKeys.conversationMessagesKey(userContext, conversationId);
-        String metadataKey = redisKeys.conversationMetadataKey(userContext, conversationId);
-        List<String> arguments = buildRebuildArguments(messages, summary, "", lastSummarizedSequence);
-        redisTemplate.execute(REBUILD_SCRIPT, List.of(messagesKey, metadataKey), arguments.toArray());
+        rebuildCache(userContext, conversationId, messages, summary, "", lastSummarizedSequence);
     }
 
-    /** 同步重建缓存时同时恢复工具摘要，供非响应式兼容入口使用。 */
+    /** 1、去掉已被摘要覆盖的旧消息；2、完整缓存剩余消息；3、超限明确失效，不能静默裁剪。 */
     public void rebuildCache(UserRequestContext userContext, String conversationId,
         List<ConversationCacheMessage> messages, String summary, String toolSummary, long lastSummarizedSequence) {
-        String messagesKey = redisKeys.conversationMessagesKey(userContext, conversationId);
-        String metadataKey = redisKeys.conversationMetadataKey(userContext, conversationId);
-        List<String> arguments = buildRebuildArguments(messages, summary, toolSummary, lastSummarizedSequence);
-        redisTemplate.execute(REBUILD_SCRIPT, List.of(messagesKey, metadataKey), arguments.toArray());
+        boolean hasSummary = summary != null && !summary.isBlank();
+        List<ConversationCacheMessage> retained = hasSummary
+            ? messages.stream().filter(message -> message.sequenceNo() > lastSummarizedSequence).toList() : messages;
+        Map<String, String> header = new LinkedHashMap<>();
+        header.put("version", Long.toString(lastSummarizedSequence));
+        header.put("last_sequence", Long.toString(messages.stream()
+            .mapToLong(ConversationCacheMessage::sequenceNo).max().orElse(0)));
+        header.put("user_message_count", Long.toString(messages.stream().filter(m -> "USER".equals(m.role())).count()));
+        header.put("last_summarized_sequence", Long.toString(lastSummarizedSequence));
+        header.put("summary", summary == null ? "" : summary);
+        header.put("tool_summary", toolSummary == null ? "" : toolSummary);
+        store().replace(keys(userContext, conversationId), header, retained, this::writeMessage);
     }
 
     /** 1、删除会话缓存；2、保留 MySQL 中的完整历史。 */
@@ -298,8 +226,7 @@ public class ConversationCacheService {
     /** 清理会话缓存，数据库软删除与缓存清理保持先后顺序。 */
     public void clearCache(UserRequestContext userContext, String conversationId) {
         try {
-            redisTemplate.delete(List.of(redisKeys.conversationMessagesKey(userContext, conversationId),
-                redisKeys.conversationMetadataKey(userContext, conversationId)));
+            store().invalidate(keys(userContext, conversationId));
         } catch (RuntimeException exception) {
             ignoreCacheWriteFailureReactive(conversationId, exception);
         }
@@ -308,37 +235,11 @@ public class ConversationCacheService {
     /** 1、序列化单条消息；2、通过同槽 Lua 更新 List、Hash 和 TTL。 */
     private void appendMessage(UserRequestContext userContext, String conversationId,
         ConversationCacheMessage message) {
-        String json = writeMessage(message);
-        String userMessageIncrement = "USER".equals(message.role()) ? "1" : "0";
-        List<String> keys = List.of(redisKeys.conversationMessagesKey(userContext, conversationId),
-            redisKeys.conversationMetadataKey(userContext, conversationId));
-        List<String> arguments = List.of(json, userMessageIncrement, clock.instant().toString(),
-            Long.toString(message.sequenceNo()), Long.toString(properties.getCacheRetention().toSeconds()));
-        redisTemplate.execute(APPEND_SCRIPT, keys, arguments.toArray());
-    }
-
-    /** 组装缓存重建脚本参数，保证普通入口和兼容入口使用完全相同的数据顺序。 */
-    private List<String> buildRebuildArguments(List<ConversationCacheMessage> messages,
-        String summary, long lastSummarizedSequence) {
-        return buildRebuildArguments(messages, summary, "", lastSummarizedSequence);
-    }
-
-    /** 组装包含工具摘要的缓存重建参数，保证两个摘要在同一 Lua 脚本中恢复。 */
-    private List<String> buildRebuildArguments(List<ConversationCacheMessage> messages,
-        String summary, String toolSummary, long lastSummarizedSequence) {
-        List<String> serializedMessages = messages.stream().map(this::writeMessage).toList();
-        long userMessageCount = messages.stream().filter(message -> "USER".equals(message.role())).count();
-        long lastCachedSequence = messages.stream().mapToLong(ConversationCacheMessage::sequenceNo).max().orElse(0);
-        List<String> arguments = new ArrayList<>();
-        arguments.add(Long.toString(userMessageCount));
-        arguments.add(Long.toString(lastSummarizedSequence));
-        arguments.add(Long.toString(lastCachedSequence));
-        arguments.add(Long.toString(properties.getCacheRetention().toSeconds()));
-        arguments.add(clock.instant().toString());
-        arguments.add(summary == null ? "" : summary);
-        arguments.add(toolSummary == null ? "" : toolSummary);
-        arguments.addAll(serializedMessages);
-        return arguments;
+        if (message.sequenceNo() == 1) {
+            rebuildCache(userContext, conversationId, List.of(), "", 0);
+        }
+        store().append(keys(userContext, conversationId), message.sequenceNo(), writeMessage(message),
+            "USER".equals(message.role()));
     }
 
     /**
@@ -353,17 +254,20 @@ public class ConversationCacheService {
         List<ConversationCacheMessage> recent = selectRecentRounds(parsed, properties.getRecentMessageRounds());
         long userMessageCount = parseLong(metadata.get("user_message_count"));
         long summaryUntil = parseLong(metadata.get("last_summarized_sequence"));
-        String validValue = metadata.get("cache_valid");
-        boolean cacheValid = validValue == null || Boolean.parseBoolean(validValue);
-        return new ConversationCacheData(recent, userMessageCount, metadata.get("summary"),
-            metadata.get("tool_summary"), summaryUntil, cacheValid);
+        boolean cacheValid = "1".equals(metadata.get("valid"));
+        return new ConversationCacheData(recent, userMessageCount, emptyToNull(metadata.get("summary")),
+            emptyToNull(metadata.get("tool_summary")), summaryUntil, cacheValid);
+    }
+
+    /** 空摘要不代表历史已覆盖，避免上层把空串误判为有效摘要。 */
+    private String emptyToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 
     /** 标记缓存不可直接使用，下一次读取将回源 MySQL 重建。 */
     private void markCacheInvalid(UserRequestContext userContext, String conversationId) {
         try {
-            redisTemplate.opsForHash().put(redisKeys.conversationMetadataKey(userContext, conversationId),
-                "cache_valid", "false");
+            store().invalidate(keys(userContext, conversationId));
         } catch (RuntimeException ignored) {
             // Redis 已经不可用，保留原异常日志即可；MySQL 仍是权威来源。
         }
@@ -408,13 +312,6 @@ public class ConversationCacheService {
     /** 1、安全解析 Hash 数字；2、缺失字段按零处理。 */
     private long parseLong(String value) {
         return value == null || value.isBlank() ? 0 : Long.parseLong(value);
-    }
-
-    /** 1、记录缓存读取异常；2、返回空数据，让调用方改读 MySQL。 */
-    private Mono<ConversationCacheData> useEmptyDataAfterRedisFailureReactive(String conversationId,
-        Throwable exception) {
-        log.warn("读取会话缓存失败，将改为读取 MySQL，conversationId={}", conversationId, exception);
-        return Mono.just(ConversationCacheData.empty());
     }
 
     /** 记录缓存读取异常并返回空数据，让上下文构建流程改读 MySQL。 */

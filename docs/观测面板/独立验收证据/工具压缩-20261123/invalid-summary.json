@@ -1,0 +1,81 @@
+{
+  "task": {
+    "id": "ee6c033d-7d40-4635-ae09-acfd0c7c83e2",
+    "status": "COMPLETED",
+    "outcome": null,
+    "mode": "KNOWLEDGE",
+    "currentStage": null,
+    "modelRequestCount": 1,
+    "promptHash": "9031ed03dbec4f9ad88cdc1f5500e3ef69b43dba27f8d3fa6e6e155a7a67068c",
+    "errorClass": null,
+    "startedAt": "2026-11-23T07:09:20.171919Z",
+    "completedAt": "2026-11-23T07:09:30.171919Z",
+    "durationMs": 10000.0,
+    "firstAnswerMs": null,
+    "firstAnswerAt": null,
+    "totalTokens": null,
+    "unknownUsageCount": 0,
+    "toolCallCount": 0
+  },
+  "asOf": "2026-11-23T07:32:02.269760Z",
+  "toolSummary": {
+    "callCount": 0,
+    "succeededCount": 0,
+    "nonSuccessCount": 0,
+    "executionSuccessRate": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:02.274223Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    }
+  },
+  "compression": {
+    "state": "PARTIAL",
+    "triggerCount": 1,
+    "completedCount": 0,
+    "activeCount": 0,
+    "totalDurationMs": null,
+    "durationRatio": {
+      "value": null,
+      "unit": "ratio",
+      "state": "PARTIAL",
+      "sampleCount": 0,
+      "missingCount": 1,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:02.286375Z",
+      "numerator": null,
+      "denominator": 10000.0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "missingCount": 1,
+    "firstNodeId": "stage:ff3db580-a844-403b-8f35-d8c58334a472"
+  },
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.269760Z",
+      "watermark": null
+    },
+    {
+      "source": "TOOL_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.269760Z",
+      "watermark": null
+    },
+    {
+      "source": "STAGE_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.269760Z",
+      "watermark": null
+    }
+  ]
+}

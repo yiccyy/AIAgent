@@ -11,6 +11,7 @@ import com.aiagent.agent.problem.entity.ReasonEvidenceRelationEntity;
 import com.aiagent.agent.task.entity.AgentEventEntity;
 import com.aiagent.agent.task.entity.AgentTaskEntity;
 import com.aiagent.agent.task.entity.AnswerClaimEntity;
+import com.aiagent.agent.task.entity.ModelCallUsageEntity;
 import com.aiagent.agent.task.entity.ToolExecutionEntity;
 
 import java.time.Instant;
@@ -32,10 +33,10 @@ public interface ConversationMapper {
     /** 1、写入新会话；2、初始状态固定为 ACTIVE。 */
     @Insert("""
         INSERT INTO conversation (
-            id, tenant_id, user_id, title, status, mode, active_problem_id,
+            id, tenant_id, user_id, title, title_source, status, mode, active_problem_id,
             next_sequence, version, created_at, updated_at
         ) VALUES (
-            #{id}, #{tenantId}, #{userId}, #{title}, #{status}, #{mode}, #{activeProblemId},
+            #{id}, #{tenantId}, #{userId}, #{title}, #{titleSource}, #{status}, #{mode}, #{activeProblemId},
             #{nextSequence}, #{version}, #{createdAt}, #{updatedAt}
         )
         """)
@@ -134,9 +135,10 @@ public interface ConversationMapper {
         @Param("userId") String userId, @Param("status") String status,
         @Param("limit") int limit, @Param("offset") long offset);
 
-    /** 1、更新标题；2、只允许操作未删除会话。 */
+    /** 1、更新用户标题并标记来源；2、只允许操作未删除会话。 */
     @Update("""
-        UPDATE conversation SET title = #{title}, updated_at = #{updatedAt}, version = version + 1
+        UPDATE conversation
+        SET title = #{title}, title_source = 'USER', updated_at = #{updatedAt}, version = version + 1
         WHERE id = #{id} AND tenant_id = #{tenantId} AND user_id = #{userId} AND status != 'DELETED'
         """)
     int renameConversation(@Param("id") String id, @Param("tenantId") String tenantId,
@@ -174,16 +176,38 @@ public interface ConversationMapper {
     int restoreConversation(@Param("id") String id, @Param("tenantId") String tenantId,
         @Param("userId") String userId, @Param("updatedAt") Instant updatedAt);
 
-    /** 1、标记会话正在执行任务；2、同时推进消息序号并按首条问题补标题。 */
+    /**
+     * 1、首轮先写入兜底标题；2、标记活动任务；3、最后推进消息序号。
+     *
+     * <p>为什么标题必须先更新：MySQL 单表 UPDATE 按从左到右计算赋值，先递增序号会让首轮判断失效。</p>
+     */
     @Update("""
         UPDATE conversation
-        SET active_task_id = #{taskId}, active_problem_id = #{problemId}, next_sequence = next_sequence + 3,
-            title = CASE WHEN next_sequence = 1 THEN #{firstTitle} ELSE title END,
+        SET title = CASE
+                WHEN next_sequence = 1 AND title_source = 'DEFAULT' THEN #{firstTitle}
+                ELSE title
+            END,
+            title_source = CASE
+                WHEN next_sequence = 1 AND title_source = 'DEFAULT' THEN 'FALLBACK'
+                ELSE title_source
+            END,
+            active_task_id = #{taskId}, active_problem_id = #{problemId}, next_sequence = next_sequence + 3,
             updated_at = #{updatedAt}, version = version + 1
         WHERE id = #{id} AND active_task_id IS NULL AND status = 'ACTIVE'
         """)
     int activateTask(@Param("id") String id, @Param("taskId") String taskId,
         @Param("problemId") String problemId, @Param("firstTitle") String firstTitle,
+        @Param("updatedAt") Instant updatedAt);
+
+    /** 只允许模型覆盖自动兜底标题，用户手工标题和已生成标题都保持不变。 */
+    @Update("""
+        UPDATE conversation
+        SET title = #{title}, title_source = 'MODEL', updated_at = #{updatedAt}, version = version + 1
+        WHERE id = #{id} AND tenant_id = #{tenantId} AND user_id = #{userId}
+          AND status != 'DELETED' AND title_source = 'FALLBACK'
+        """)
+    int updateGeneratedTitle(@Param("id") String id, @Param("tenantId") String tenantId,
+        @Param("userId") String userId, @Param("title") String title,
         @Param("updatedAt") Instant updatedAt);
 
     /** 1、清除指定任务的执行中标记；2、防止旧任务清除新任务状态。 */
@@ -262,17 +286,23 @@ public interface ConversationMapper {
 
     /** 按会话顺序读取事件，供缓存重建和模型上下文构建使用。 */
     @Select("""
-        SELECT * FROM conversation_event
-        WHERE conversation_id = #{conversationId}
-        ORDER BY sequence_no ASC
+        SELECT ce.*, te.result_path AS snapshot_key
+        FROM conversation_event ce
+        LEFT JOIN tool_execution te
+          ON te.task_id = ce.task_id AND te.tool_call_id = ce.tool_call_id
+        WHERE ce.conversation_id = #{conversationId}
+        ORDER BY ce.sequence_no ASC
         """)
     List<ConversationEventEntity> listConversationEvents(@Param("conversationId") String conversationId);
 
     /** 按任务读取事件，任务终态后用于追加 Redis 热缓存。 */
     @Select("""
-        SELECT * FROM conversation_event
-        WHERE task_id = #{taskId}
-        ORDER BY sequence_no ASC
+        SELECT ce.*, te.result_path AS snapshot_key
+        FROM conversation_event ce
+        LEFT JOIN tool_execution te
+          ON te.task_id = ce.task_id AND te.tool_call_id = ce.tool_call_id
+        WHERE ce.task_id = #{taskId}
+        ORDER BY ce.sequence_no ASC
         """)
     List<ConversationEventEntity> listTaskConversationEvents(@Param("taskId") String taskId);
 
@@ -357,13 +387,13 @@ public interface ConversationMapper {
     @Insert("""
         INSERT INTO agent_task (
             id, conversation_id, problem_id, tenant_id, user_id, user_message_id, assistant_message_id,
-            idempotency_key, status, system_prompt_hash, system_prompt_content,
+            idempotency_key, request_hash, status, system_prompt_hash, system_prompt_content,
             outcome, current_stage, checkpoint, query_timezone, query_start_at, query_end_at,
             current_executor_id, execution_version, execution_deadline_at, stop_reason,
             next_event_sequence, heartbeat_deadline_at, started_at, updated_at
         ) VALUES (
             #{id}, #{conversationId}, #{problemId}, #{tenantId}, #{userId}, #{userMessageId}, #{assistantMessageId},
-            #{idempotencyKey}, #{status}, #{systemPromptHash}, #{systemPromptContent},
+            #{idempotencyKey}, #{requestHash}, #{status}, #{systemPromptHash}, #{systemPromptContent},
             #{outcome}, #{currentStage}, #{checkpoint}, #{queryTimezone}, #{queryStartAt}, #{queryEndAt},
             #{currentExecutorId}, #{executionVersion}, #{executionDeadlineAt}, #{stopReason},
             #{nextEventSequence}, #{heartbeatDeadlineAt}, #{startedAt}, #{updatedAt}
@@ -495,13 +525,14 @@ public interface ConversationMapper {
     /** 1、写入工具执行生命周期记录；2、通过唯一键拒绝重复的工具调用记录。 */
     @Insert("""
         INSERT INTO tool_execution (
-            task_id, problem_id, tool_call_id, tool_name, arguments_json, result_sent_to_model,
+            task_id, problem_id, tool_call_id, idempotency_key, tool_name, arguments_json, result_sent_to_model,
             result_path, result_hash, result_size, result_expires_at,
             query_timezone, query_start_at, query_end_at,
             status, error_type, attempts, duration_ms, requested_schema_hash, actual_schema_hash,
             arguments_hash, error_message, started_at, completed_at, created_at, updated_at
         ) VALUES (
-            #{taskId}, #{problemId}, #{toolCallId}, #{toolName}, #{argumentsJson}, #{resultSentToModel},
+            #{taskId}, #{problemId}, #{toolCallId}, #{idempotencyKey}, #{toolName}, #{argumentsJson},
+            #{resultSentToModel},
             #{resultPath}, #{resultHash}, #{resultSize}, #{resultExpiresAt},
             #{queryTimezone}, #{queryStartAt}, #{queryEndAt},
             #{status}, #{errorType}, #{attempts}, #{durationMs}, #{requestedSchemaHash}, #{actualSchemaHash},
@@ -569,6 +600,40 @@ public interface ConversationMapper {
         SELECT * FROM tool_execution WHERE task_id = #{taskId} ORDER BY id ASC
         """)
     List<ToolExecutionEntity> listToolExecutions(@Param("taskId") String taskId);
+
+    /** 1、按任务和模型轮次幂等写入；2、重试时使用最新终态覆盖未完整记录。 */
+    @Insert("""
+        INSERT INTO model_call_usage (
+            task_id, model_request_number, usage_source, prompt_tokens, completion_tokens,
+            total_tokens, first_token_duration_ms, duration_ms, status, error_type,
+            started_at, completed_at, updated_at
+        ) VALUES (
+            #{taskId}, #{modelRequestNumber}, #{usageSource}, #{promptTokens}, #{completionTokens},
+            #{totalTokens}, #{firstTokenDurationMs}, #{durationMs}, #{status}, #{errorType},
+            #{startedAt}, #{completedAt}, #{updatedAt}
+        )
+        ON DUPLICATE KEY UPDATE
+            usage_source = VALUES(usage_source),
+            prompt_tokens = VALUES(prompt_tokens),
+            completion_tokens = VALUES(completion_tokens),
+            total_tokens = VALUES(total_tokens),
+            first_token_duration_ms = VALUES(first_token_duration_ms),
+            duration_ms = VALUES(duration_ms),
+            status = VALUES(status),
+            error_type = VALUES(error_type),
+            started_at = VALUES(started_at),
+            completed_at = VALUES(completed_at),
+            updated_at = VALUES(updated_at)
+        """)
+    int upsertModelCallUsage(ModelCallUsageEntity usage);
+
+    /** 按模型请求顺序返回任务的模型用量，供评测和故障复盘使用。 */
+    @Select("""
+        SELECT * FROM model_call_usage
+        WHERE task_id = #{taskId}
+        ORDER BY model_request_number ASC
+        """)
+    List<ModelCallUsageEntity> listModelCallUsages(@Param("taskId") String taskId);
 
     /** 1、保存模型提出的可能原因；2、由数据库生成原因主键。 */
     @Insert("""
@@ -762,27 +827,49 @@ public interface ConversationMapper {
     @Select("SELECT next_event_sequence FROM agent_task WHERE id = #{taskId}")
     long findNextEventSequence(@Param("taskId") String taskId);
 
-    /** 1、读取待发布对外事件；2、只读取未完成或发布租约已过期的记录。 */
+    /** 每个任务只取最早未发布事件，避免单个积压任务占满补偿扫描批次。 */
     @Select("""
-        SELECT * FROM agent_event
-        WHERE event_type = 'TASK_EVENT'
-          AND (publish_status = 'PENDING'
-            OR (publish_status = 'PUBLISHING' AND publish_deadline_at < #{now}))
-          AND (next_publish_at IS NULL OR next_publish_at <= #{now})
-        ORDER BY id ASC LIMIT #{limit}
+        SELECT current_event.* FROM agent_event current_event
+        WHERE current_event.event_type = 'TASK_EVENT'
+          AND (current_event.publish_status = 'PENDING'
+            OR (current_event.publish_status = 'PUBLISHING'
+              AND current_event.publish_deadline_at < #{now}))
+          AND (current_event.next_publish_at IS NULL OR current_event.next_publish_at <= #{now})
+          AND NOT EXISTS (
+            SELECT 1 FROM agent_event earlier_event
+            WHERE earlier_event.task_id = current_event.task_id
+              AND earlier_event.event_type = 'TASK_EVENT'
+              AND earlier_event.event_sequence < current_event.event_sequence
+              AND earlier_event.publish_status != 'PUBLISHED')
+        ORDER BY current_event.id ASC LIMIT #{limit}
         """)
     List<AgentEventEntity> listPendingTaskEvents(@Param("now") Instant now, @Param("limit") int limit);
 
-    /** 1、取得事件发布权；2、阻止多实例重复处理同一条事件。 */
+    /** 按任务内序号读取最早未发布事件，后续事件必须等待它进入 Redis。 */
+    @Select("""
+        SELECT * FROM agent_event
+        WHERE task_id = #{taskId} AND event_type = 'TASK_EVENT'
+          AND publish_status != 'PUBLISHED'
+        ORDER BY event_sequence ASC LIMIT 1
+        """)
+    AgentEventEntity findFirstUnpublishedTaskEvent(@Param("taskId") String taskId);
+
+    /** 1、取得事件发布权；2、阻止多实例重复处理；3、保证同任务事件顺序。 */
     @Update("""
-        UPDATE agent_event
-        SET publish_status = 'PUBLISHING', publish_executor_id = #{executorId},
-            publish_version = publish_version + 1,
-            publish_attempts = publish_attempts + 1,
-            publish_deadline_at = #{deadlineAt}, last_publish_error = NULL
-        WHERE id = #{id}
-          AND (publish_status = 'PENDING'
-            OR (publish_status = 'PUBLISHING' AND publish_deadline_at < #{now}))
+        UPDATE agent_event current_event
+        LEFT JOIN agent_event earlier_event
+          ON earlier_event.task_id = current_event.task_id
+          AND earlier_event.event_type = 'TASK_EVENT'
+          AND earlier_event.event_sequence < current_event.event_sequence
+          AND earlier_event.publish_status != 'PUBLISHED'
+        SET current_event.publish_status = 'PUBLISHING', current_event.publish_executor_id = #{executorId},
+            current_event.publish_version = current_event.publish_version + 1,
+            current_event.publish_attempts = current_event.publish_attempts + 1,
+            current_event.publish_deadline_at = #{deadlineAt}, current_event.last_publish_error = NULL
+        WHERE current_event.id = #{id} AND earlier_event.id IS NULL
+          AND (current_event.next_publish_at IS NULL OR current_event.next_publish_at <= #{now})
+          AND (current_event.publish_status = 'PENDING'
+            OR (current_event.publish_status = 'PUBLISHING' AND current_event.publish_deadline_at < #{now}))
         """)
     int tryGetEventPublishPermission(@Param("id") Long id, @Param("executorId") String executorId,
         @Param("deadlineAt") Instant deadlineAt, @Param("now") Instant now);
@@ -833,7 +920,8 @@ public interface ConversationMapper {
         """)
     boolean hasAcceptedFinalReason(@Param("taskId") String taskId);
 
-    /** 1、保存 Agent 运行事件；2、事件时间由应用 UTC 时钟生成，避免依赖数据库会话时区。 */
+    /** 1、保存 Agent 运行事件；2、事件时间由应用 UTC 时钟生成，
+     * 避免依赖数据库会话时区。 */
     @Insert("""
         INSERT INTO agent_event (
             task_id, problem_id, event_sequence, event_type, target_type, target_id, event_source, event_data,

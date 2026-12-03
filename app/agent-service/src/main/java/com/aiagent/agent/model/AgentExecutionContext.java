@@ -1,6 +1,8 @@
 package com.aiagent.agent.model;
 
 import com.aiagent.agent.conversation.enums.ConversationMode;
+import com.aiagent.agent.common.user.UserRequestContext;
+import com.aiagent.agent.conversation.entity.ConversationEventEntity;
 import com.aiagent.agent.llm.model.LlmMessage;
 import com.aiagent.agent.task.enums.TaskOutcome;
 import com.aiagent.agent.tool.model.ToolCall;
@@ -65,6 +67,13 @@ public class AgentExecutionContext {
     private final List<LlmMessage> messages;
     /** 当前模型请求使用的消息版本；为空时直接使用完整运行期消息。 */
     private List<LlmMessage> requestMessages;
+    /** 当前问题历史的持久化信息，仅由主循环更新。 */
+    @Getter
+    private UserRequestContext historyUser;
+    @Getter
+    private long historyVersion;
+    @Getter
+    private long historyEventSequence;
     /** 当前任务已完成的工具结果，只在批次汇聚点追加。 */
     private final List<ToolExecutionResult> toolExecutions;
     /** 标记本次任务是否执行过上下文压缩，用于任务结束后持久化工具摘要。 */
@@ -149,6 +158,33 @@ public class AgentExecutionContext {
         this.waitingData = null;
         this.acceptedAnswer = null;
         this.toolCallLimitTracker = toolCallLimitTracker;
+    }
+
+    /** 恢复历史时记录保存版本和已读事件位置，后续压缩直接使用这两个位置。 */
+    public void initializeHistory(UserRequestContext user, long version, long eventSequence) {
+        historyUser = user;
+        historyVersion = version;
+        historyEventSequence = eventSequence;
+    }
+
+    /** 只有数据库保存成功才能推进内存版本。 */
+    public void setHistoryVersion(long version) {
+        historyVersion = version;
+    }
+
+    /** 已提交事件在主循环汇聚后推进位置，不依赖 Redis 是否成功。 */
+    public void acceptHistoryEvents(List<ConversationEventEntity> events) {
+        for (ConversationEventEntity event : events) {
+            historyEventSequence = Math.max(historyEventSequence, event.getSequenceNo());
+        }
+    }
+
+    /** 保存后的压缩内容继续供本任务使用，原始内容由数据库保留，避免内存重复积累。 */
+    public void acceptCompressedHistory(List<LlmMessage> replacement) {
+        messages.clear();
+        messages.addAll(replacement);
+        requestMessages = null;
+        compressedToolMessages.clear();
     }
 
     /** 原子记录首个模型文本输出，保证并发流只产生一次首字延迟指标。 */

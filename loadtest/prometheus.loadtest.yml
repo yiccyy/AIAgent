@@ -1,0 +1,22 @@
+# 独立压测网络内使用；执行窗口填入该环境的 service DNS、端口和只读凭据文件。
+# 不覆盖现有观测环境配置。容器 CPU 限额与 throttling 指标另由容器采集器提供。
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+scrape_configs:
+  - job_name: aiagent-loadtest
+    metrics_path: /actuator/prometheus
+    basic_auth:
+      username: metrics
+      password_file: /run/secrets/prometheus_password
+    static_configs:
+      - targets: [agent-service:8000]
+        labels: {service: agent-service}
+      - targets: [mcp-server:8081]
+        labels: {service: mcp-server}
+      - targets: [rag-service:8201]
+        labels: {service: rag-service}
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: '(jvm_.*|process_.*|system_.*|hikaricp_.*|http_.*|app_.*|agent_.*)'
+        action: keep

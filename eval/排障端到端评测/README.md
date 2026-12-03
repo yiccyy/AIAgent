@@ -22,6 +22,12 @@
 ./gradlew :eval:排障端到端评测:run --args="--suite full"
 ```
 
+代码阅读闭环可以独立执行，便于验证日志证据不足后是否继续检查运行版本和对应代码：
+
+```bash
+./gradlew :eval:排障端到端评测:run --args="--suite code_read_smoke --skip-judge"
+```
+
 Agent 服务启动时必须打开本地评测追踪接口：
 
 ```bash
@@ -49,3 +55,48 @@ Judge 只是语义补充，调用失败不会覆盖规则评分，也不会改�
 失败 Case 详情位于批次目录的 `cases/` 下，固定按“结论 → 第一处偏差 → 程序判定依据 → 失败维度”阅读。
 报告中的问题归属是程序依据执行状态和规则结果生成的确定性分类；轨迹无法证明的内部原因不会被猜测，统一标记为待归因。
 批次运行产物默认写入 `.gitignore`，避免本地日志和业务数据进入代码仓库；报告生成逻辑、Case 和本说明纳入版本管理。
+
+## 问题排查 TTFT 回归参考
+
+现有 Case 可以复用为 TTFT 链路覆盖，但不用少量评测样本直接计算生产 P95：
+
+- `E2E-DEV-GOLD-PAYWALL-TIMEOUT`：覆盖模型、工具和最终结论的完整排查链路。
+- `E2E-DEV-PARTIAL-MISSING-TRACE`：覆盖查无证据后的非闲聊回答。
+- `E2E-DEV-CLARIFY-PLAYBACK`：覆盖信息不足、不调用工具的排查追问。
+- `E2E-DEV-COLLAB-CLIENT-REPORT`：覆盖需要跨团队协作的排查回答。
+
+上述 Case 已组成 `ttft_reference` 套件，可在 Agent 和 MCP 服务启动后执行：
+
+```bash
+./gradlew :eval:排障端到端评测:run --args="--suite ttft_reference --skip-judge"
+```
+
+当前 `AgentEvalHttpClient` 会逐条读取 SSE，并以请求发起到首个非空 `CONTENT_DELTA` 的耗时统计 TTFT。
+批次报告同时展示 TTFT、端到端耗时、输入/输出 Token、模型调用、工具调用、失败和工具耗时；
+P95 使用最近秩，直接取真实样本，不做插值。生产长期趋势仍以 Prometheus 直方图为准。
+
+模型用量按任务和模型轮次写入 `model_call_usage`。已有数据库首次使用前执行：
+
+```bash
+mysql aiagent < app/agent-service/src/main/resources/db/agent-service-v9-model-usage.sql
+```
+
+供应商没有返回用量或模型调用失败时，报告会增加“用量缺失”计数，不会把估算值当成计费 Token。
+现有评测集没有普通闲聊 Case，闲聊排除由 Agent 服务的确定性单元测试覆盖。
+
+## 盲出题新增集
+
+新增的 `blind_development` 不修改原有 `cases.json`，采用三层角色边界：
+
+1. 场景维护角色维护公开事实和私有判定，掌握完整证据。
+2. 盲出题角色只读取 `盲测新增开发集/公开事实包.json`，产出用户题面，不接触根因和评分答案。
+3. 执行角色通过 `manifest.json` 在内存合并公开题面与私有判定；加载器会检查题面是否复制根因或证据关键词。
+
+新增集的题面、判定和执行入口分别位于 `盲测新增开发集/公开题面.json`、
+`盲测新增开发集/私有判定.json` 和 `盲测新增开发集/manifest.json`。运行方式：
+
+```bash
+./gradlew :eval:排障端到端评测:run --args="--suite blind_development --skip-judge"
+```
+
+Case ID 使用无语义随机编号，避免从编号、文件名和套件名反推答案；整套运行前建议先使用 `--limit 1` 做链路验证。

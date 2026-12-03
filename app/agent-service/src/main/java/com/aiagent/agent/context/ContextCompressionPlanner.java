@@ -22,7 +22,7 @@ public class ContextCompressionPlanner {
      *
      * <p>执行步骤：1、估算完整请求；2、请求未超限时直接返回空计划；
      * 3、优先选择历史工具结果老化；4、没有可老化内容时交给后续策略处理。
-     * 这样可以保证低成本策略先执行，并为后续轮次折叠保留稳定入口。</p>
+     * 这样可以保证低成本策略先执行，并为后续工具交互移除保留可校验摘要。</p>
      */
     public ContextCompressionPlan plan(LlmRequest request) {
         int estimatedTokens = tokenEstimator.estimateRequestTokens(request);
@@ -34,7 +34,7 @@ public class ContextCompressionPlanner {
         if (containsToolResult(request)) {
             stages.add(ContextCompressionStage.TOOL_RESULT_AGING);
         }
-        stages.add(ContextCompressionStage.CONVERSATION_ROUND_COLLAPSE);
+        stages.add(ContextCompressionStage.TOOL_INTERACTION_COLLAPSE);
         stages.add(ContextCompressionStage.FULL_SUMMARY);
         return new ContextCompressionPlan(estimatedTokens,
             conversationProperties.getMaxContextTokens(), stages);

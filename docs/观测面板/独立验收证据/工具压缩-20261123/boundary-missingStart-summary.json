@@ -1,0 +1,81 @@
+{
+  "task": {
+    "id": "68de5074-82d1-498e-aac7-f70e5075350b",
+    "status": "COMPLETED",
+    "outcome": null,
+    "mode": "PROBLEM",
+    "currentStage": null,
+    "modelRequestCount": 1,
+    "promptHash": "2bd52df55efcef44478deb8ed7d76e1ebe62650f3f1deb175e10227cfd3dc8b6",
+    "errorClass": null,
+    "startedAt": "2026-11-22T10:00:00Z",
+    "completedAt": "2026-11-22T10:00:10Z",
+    "durationMs": 10000.0,
+    "firstAnswerMs": null,
+    "firstAnswerAt": null,
+    "totalTokens": null,
+    "unknownUsageCount": 0,
+    "toolCallCount": 2
+  },
+  "asOf": "2026-11-23T07:32:02.799838Z",
+  "toolSummary": {
+    "callCount": 2,
+    "succeededCount": 1,
+    "nonSuccessCount": 1,
+    "executionSuccessRate": {
+      "value": null,
+      "unit": "ratio",
+      "state": "PARTIAL",
+      "sampleCount": 0,
+      "missingCount": 2,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:02.802222Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    }
+  },
+  "compression": {
+    "state": "NOT_COLLECTED",
+    "triggerCount": null,
+    "completedCount": 0,
+    "activeCount": 0,
+    "totalDurationMs": null,
+    "durationRatio": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NOT_COLLECTED",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:02.806364Z",
+      "numerator": null,
+      "denominator": 10000.0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "missingCount": 1,
+    "firstNodeId": null
+  },
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.799838Z",
+      "watermark": null
+    },
+    {
+      "source": "TOOL_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.799838Z",
+      "watermark": null
+    },
+    {
+      "source": "STAGE_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.799838Z",
+      "watermark": null
+    }
+  ]
+}

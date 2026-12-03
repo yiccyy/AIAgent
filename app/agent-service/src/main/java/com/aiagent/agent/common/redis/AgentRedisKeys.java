@@ -22,22 +22,12 @@ public class AgentRedisKeys {
         return conversationKeyPrefix(userContext, conversationId) + ":metadata";
     }
 
-    /** 1、复用会话数据分区；2、生成会话任务锁。 */
-    public String conversationTaskLockKey(UserRequestContext userContext, String conversationId) {
-        return conversationKeyPrefix(userContext, conversationId) + ":task-lock";
-    }
-
-    /** 1、按任务 ID 分区；2、生成取消通知键。 */
-    public String taskCancellationKey(String taskId) {
-        return PREFIX + ":task:{" + taskId + "}:cancellation";
-    }
-
     /** 1、按任务 ID 分区；2、生成短期 SSE 事件键。 */
     public String taskEventsKey(String taskId) {
         return PREFIX + ":task:{" + taskId + "}:events";
     }
 
-    /** 1、构造 Redis 数据分区标识；2、保证会话数据和任务锁可以原子更新。 */
+    /** 1、构造 Redis 数据分区标识；2、让会话缓存键处于同一分区。 */
     private String conversationKeyPrefix(UserRequestContext userContext, String conversationId) {
         String dataPartition = userContext.tenantId() + ":" + userContext.userId() + ":" + conversationId;
         return PREFIX + ":conversation:{" + dataPartition + "}";

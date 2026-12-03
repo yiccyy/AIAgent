@@ -17,7 +17,7 @@ class EvalCaseScorerTests {
         List<AgentEvalCase> cases = loader.loadCases(dir.resolve("cases.json"));
         List<AgentEvalCase> selected = loader.selectSuite(dir.resolve("suites.json"), "full", cases);
 
-        assertThat(cases).hasSize(37);
+        assertThat(cases).hasSize(38);
         assertThat(selected).hasSize(36);
         assertThat(selected).noneMatch(item -> "infrastructure_failure_simulation".equals(item.getExecutionMode()));
     }

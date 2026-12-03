@@ -20,6 +20,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongConsumer;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -43,7 +44,8 @@ public class ToolExecutionScheduler implements AutoCloseable {
         this.categorySchedulers = Map.of(
             "log", new ToolExecutionScheduler(properties, meterRegistry, "log"),
             "metric", new ToolExecutionScheduler(properties, meterRegistry, "metric"),
-            "trace", new ToolExecutionScheduler(properties, meterRegistry, "trace"));
+            "trace", new ToolExecutionScheduler(properties, meterRegistry, "trace"),
+            "sandbox", new ToolExecutionScheduler(properties, meterRegistry, "sandbox"));
         this.poolName = "all";
         this.executor = null;
         this.maxQueueWait = null;
@@ -62,7 +64,7 @@ public class ToolExecutionScheduler implements AutoCloseable {
         this.maxQueueWait = properties.getMaxQueueWait();
         this.shutdownTimeout = properties.getShutdownTimeout();
         this.queueWaitTimer = Timer.builder("app.tool.execution." + poolName + ".queue.wait")
-            .description("工具任务进入工作线程前的等待时间").register(meterRegistry);
+            .description("工具任务进入工作线程前的等待时间").publishPercentileHistogram().register(meterRegistry);
         this.queueExpiredCounter = Counter.builder("app.tool.execution." + poolName + ".queue.expired")
             .description("超过最大排队时间而放弃执行的工具任务数量").register(meterRegistry);
         this.executor = createExecutor(properties, rejectedCounter);
@@ -71,15 +73,21 @@ public class ToolExecutionScheduler implements AutoCloseable {
 
     /** 提交一个工具调用并返回 Future，供主循环按批次等待并发工具结果。 */
     public <T> Future<T> submitTask(String toolName, Callable<T> task) {
-        return selectedScheduler(toolName).submitFuture(task);
+        return submitTask(toolName, task, ignored -> { });
+    }
+
+    /** 排队值只在工作线程取得任务时采集，回调不能延迟或改变工具执行结果。 */
+    public <T> Future<T> submitTask(String toolName, Callable<T> task, LongConsumer queueObserver) {
+        return selectedScheduler(toolName).submitFuture(task, queueObserver);
     }
 
     /** 在线程开始执行前检查排队时长，避免失去交互价值的调用继续占用资源。 */
-    private <T> Future<T> submitFuture(Callable<T> task) {
+    private <T> Future<T> submitFuture(Callable<T> task, LongConsumer queueObserver) {
         long submittedNanos = System.nanoTime();
         return executor.submit(() -> {
             long queueWaitNanos = System.nanoTime() - submittedNanos;
             queueWaitTimer.record(queueWaitNanos, TimeUnit.NANOSECONDS);
+            observeQueue(queueObserver, queueWaitNanos);
             if (queueWaitNanos > maxQueueWait.toNanos()) {
                 queueExpiredCounter.increment();
                 HarnessLog.event("THREAD_POOL_QUEUE_EXPIRED", null).field("poolName", "tool-" + poolName)
@@ -89,6 +97,16 @@ public class ToolExecutionScheduler implements AutoCloseable {
             }
             return task.call();
         });
+    }
+
+    /** 即使观测回调失败也继续既定排队保护，禁止观测代码替代工具终态。 */
+    private void observeQueue(LongConsumer observer, long nanos) {
+        try {
+            observer.accept(nanos);
+        } catch (RuntimeException exception) {
+            HarnessLog.event("TOOL_QUEUE_OBSERVATION_FAILED", null).field("poolName", poolName)
+                .field("exceptionType", exception.getClass().getSimpleName()).warn();
+        }
     }
 
     /** 判断异常是否表示本地线程池拒绝了任务，供上层转换为稳定的资源繁忙结果。 */
@@ -157,11 +175,11 @@ public class ToolExecutionScheduler implements AutoCloseable {
     /** 暴露线程池运行状态，支持容量告警、问题定位和压测调参。 */
     private void registerCapacityGauges(MeterRegistry meterRegistry) {
         Gauge.builder("app.tool.execution.active", executor, ThreadPoolExecutor::getActiveCount)
-            .description("当前执行工具任务的线程数量").register(meterRegistry);
+            .tag("pool", poolName).description("当前执行工具任务的线程数量").register(meterRegistry);
         Gauge.builder("app.tool.execution.queue.size", executor, value -> value.getQueue().size())
-            .description("当前等待执行的工具任务数量").register(meterRegistry);
+            .tag("pool", poolName).description("当前等待执行的工具任务数量").register(meterRegistry);
         Gauge.builder("app.tool.execution.completed", executor, ThreadPoolExecutor::getCompletedTaskCount)
-            .description("工具线程池累计完成的任务数量").register(meterRegistry);
+            .tag("pool", poolName).description("工具线程池累计完成的任务数量").register(meterRegistry);
     }
 
     /** 沿异常原因链查找真实容量异常，避免 Reactor 包装后上层误判失败原因。 */
@@ -187,6 +205,9 @@ public class ToolExecutionScheduler implements AutoCloseable {
         }
         if (normalized.contains("trace")) {
             return categorySchedulers.get("trace");
+        }
+        if (normalized.contains("sandbox")) {
+            return categorySchedulers.get("sandbox");
         }
         return categorySchedulers.get("log");
     }

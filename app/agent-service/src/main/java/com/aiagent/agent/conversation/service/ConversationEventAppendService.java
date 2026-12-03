@@ -10,6 +10,8 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.aiagent.agent.config.database.DatabaseOperationExecutor;
 
 /**
  * 会话事件追加协调器。
@@ -26,6 +28,16 @@ public class ConversationEventAppendService {
     private final ConversationEventPersistenceService persistenceService;
     private final ConversationCacheService cacheService;
 
+    private ProblemContextCacheService problemCache;
+    private DatabaseOperationExecutor database;
+
+    /** 复用事件追加入口，同步问题缓存，并把 MyBatis 操作交给数据库专用线程池。 */
+    @Autowired
+    public void configureProblemHistory(ProblemContextCacheService problemCache, DatabaseOperationExecutor database) {
+        this.problemCache = problemCache;
+        this.database = database;
+    }
+
     /** 保存一轮模型消息，模型决策和工具调用会作为连续事件追加。 */
     public void appendModelMessage(UserRequestContext userContext, AgentExecutionContext context,
         LlmMessage message, int modelRound) {
@@ -34,8 +46,8 @@ public class ConversationEventAppendService {
             return;
         }
         try {
-            List<ConversationEventEntity> events = persistenceService.appendModelMessage(
-                context.getConversationId(), context.getTaskId(), context.getProblemId(), message, modelRound);
+            List<ConversationEventEntity> events = saveModelMessage(context, message, modelRound);
+            context.acceptHistoryEvents(events);
             appendCache(userContext, context.getConversationId(), events, context.getTaskId());
         } catch (Throwable exception) {
             log.error("保存模型会话事件失败，停止当前任务循环，taskId={}",
@@ -53,8 +65,8 @@ public class ConversationEventAppendService {
             return;
         }
         try {
-            List<ConversationEventEntity> events = persistenceService.appendToolResults(
-                context.getConversationId(), context.getTaskId(), context.getProblemId(), results, modelRound);
+            List<ConversationEventEntity> events = saveToolResults(context, results, modelRound);
+            context.acceptHistoryEvents(events);
             appendCache(userContext, context.getConversationId(), events, context.getTaskId());
         } catch (Throwable exception) {
             log.error("保存工具结果会话事件失败，停止当前任务循环，taskId={}",
@@ -62,6 +74,30 @@ public class ConversationEventAppendService {
             throw new IllegalStateException("工具结果会话事件保存失败", exception);
         }
         context.addToolResponseMessage(results);
+    }
+
+    /** 在数据库专用线程内保存模型事件，并传递当前执行权。 */
+    private List<ConversationEventEntity> saveModelMessage(AgentExecutionContext context, LlmMessage message,
+        int round) {
+        if (database == null) {
+            return persistenceService.appendModelMessage(context.getConversationId(), context.getTaskId(),
+                context.getProblemId(), message, round);
+        }
+        return database.execute(() -> persistenceService.appendModelMessage(context.getConversationId(),
+            context.getTaskId(), context.getProblemId(), message, round,
+            context.getExecutorId(), context.getExecutionVersion()));
+    }
+
+    /** 工具批次在完成持久化后才更新内存位置。 */
+    private List<ConversationEventEntity> saveToolResults(AgentExecutionContext context, List<ToolResult> results,
+        int round) {
+        if (database == null) {
+            return persistenceService.appendToolResults(context.getConversationId(), context.getTaskId(),
+                context.getProblemId(), results, round);
+        }
+        return database.execute(() -> persistenceService.appendToolResults(context.getConversationId(),
+            context.getTaskId(), context.getProblemId(), results, round,
+            context.getExecutorId(), context.getExecutionVersion()));
     }
 
     /** 将已经提交到 MySQL 的事件追加到 Redis 缓存，供任务开始和缓存修复场景复用。 */
@@ -73,6 +109,9 @@ public class ConversationEventAppendService {
     /** Redis 是 MySQL 的热缓存副本，失败时由缓存服务标记失效并等待下一次回源重建。 */
     private void appendCache(UserRequestContext userContext, String conversationId,
         List<ConversationEventEntity> events, String taskId) {
+        if (problemCache != null && events != null) {
+            problemCache.append(userContext, events);
+        }
         if (cacheService == null || userContext == null || events == null || events.isEmpty()) {
             return;
         }

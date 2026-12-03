@@ -1,0 +1,38 @@
+{
+  "open.bangumi.view-gateway": {
+    "repositoryId": "ogv-season",
+    "repositoryUrl": "mock://ogv/season",
+    "versions": [
+      {
+        "imageVersion": "2026.07.14-rc3",
+        "branch": "release/2026.07.14",
+        "commitId": "efdc10d5b5786b07594e231a8318181fad22a9e3",
+        "files": [
+          {
+            "path": "app/view/gateway/src/main/java/pleiades/business/gateway/view/module/view/v2/service/ViewSeasonV2Service.java",
+            "resource": "mock/source-code/view-gateway/ViewSeasonV2Service.java"
+          },
+          {
+            "path": "app/view/gateway/src/main/java/pleiades/business/gateway/view/module/view/v2/service/ViewResponseAssembler.java",
+            "resource": "mock/source-code/view-gateway/ViewResponseAssembler.java"
+          }
+        ]
+      },
+      {
+        "imageVersion": "2026.07.14-qn.8",
+        "branch": "feature/qn-view-page",
+        "commitId": "fbff9fde5b18f2ca1256cafafc2d8a35c62ebb65",
+        "files": [
+          {
+            "path": "app/view/gateway/src/main/java/pleiades/business/gateway/view/module/view/v2/service/ViewSeasonV2Service.java",
+            "resource": "mock/source-code/view-gateway/ViewSeasonV2Service.java"
+          },
+          {
+            "path": "app/view/gateway/src/main/java/pleiades/business/gateway/view/module/view/v2/service/ViewResponseAssembler.java",
+            "resource": "mock/source-code/view-gateway/ViewResponseAssembler.java"
+          }
+        ]
+      }
+    ]
+  }
+}

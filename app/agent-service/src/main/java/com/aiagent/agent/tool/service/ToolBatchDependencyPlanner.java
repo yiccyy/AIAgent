@@ -15,28 +15,51 @@ public class ToolBatchDependencyPlanner {
 
     /** 入口服务定位工具会产生后续实时工具所需的 appId。 */
     public static final String FIND_SERVICE_ENTRY_TOOL_NAME = "findServiceEntry";
+    /** 发布记录会产生代码搜索所需的 commitId。 */
+    public static final String QUERY_RELEASE_HISTORY_TOOL_NAME = "query_service_release_history";
+    /** 代码搜索会产生文件读取所需的仓库内路径。 */
+    public static final String SEARCH_CODE_TOOL_NAME = "search_code";
+    public static final String READ_CODE_FILE_TOOL_NAME = "read_code_file";
 
     /**
-     * 功能：阻止入口定位与依赖定位结果的工具在同一批次并发执行。
-     * 执行步骤：1、识别本轮是否包含入口定位；2、保留定位调用和原有拒绝；
-     * 3、把其余调用标记为依赖未满足，等待下一轮模型基于 appId 重新规划。
+     * 功能：阻止存在数据依赖的工具在同一批次并发执行。
+     * 执行步骤：1、处理结束工具独占约束；2、识别入口、发布和代码搜索依赖；
+     * 3、只执行当前批次可以产生前置数据的工具，其余工具等待下一轮重新规划。
      */
     public List<ToolCallValidationResult> plan(List<ToolCallValidationResult> decisions) {
         List<ToolCallValidationResult> terminalPlanned = planTerminalTool(decisions);
         if (terminalPlanned != null) {
             return terminalPlanned;
         }
-        boolean containsServiceEntryLookup = decisions.stream().anyMatch(decision ->
-            FIND_SERVICE_ENTRY_TOOL_NAME.equals(decision.toolCall().name()));
-        if (!containsServiceEntryLookup) {
+        String blockingTool = findBlockingTool(decisions);
+        if (blockingTool == null) {
             return List.copyOf(decisions);
         }
         return decisions.stream().map(decision -> {
-            if (FIND_SERVICE_ENTRY_TOOL_NAME.equals(decision.toolCall().name()) || !decision.isAllowed()) {
+            if (blockingTool.equals(decision.toolCall().name()) || !decision.isAllowed()) {
                 return decision;
             }
             return ToolCallValidationResult.rejected(decision.toolCall(), ToolErrorType.DEPENDENCY_NOT_READY);
         }).toList();
+    }
+
+    /** 按最早的数据生产步骤选择当前批次唯一可以执行的依赖工具。 */
+    private String findBlockingTool(List<ToolCallValidationResult> decisions) {
+        if (contains(decisions, FIND_SERVICE_ENTRY_TOOL_NAME)) {
+            return FIND_SERVICE_ENTRY_TOOL_NAME;
+        }
+        if (contains(decisions, QUERY_RELEASE_HISTORY_TOOL_NAME)
+            && (contains(decisions, SEARCH_CODE_TOOL_NAME) || contains(decisions, READ_CODE_FILE_TOOL_NAME))) {
+            return QUERY_RELEASE_HISTORY_TOOL_NAME;
+        }
+        if (contains(decisions, SEARCH_CODE_TOOL_NAME) && contains(decisions, READ_CODE_FILE_TOOL_NAME)) {
+            return SEARCH_CODE_TOOL_NAME;
+        }
+        return null;
+    }
+
+    private boolean contains(List<ToolCallValidationResult> decisions, String toolName) {
+        return decisions.stream().anyMatch(decision -> toolName.equals(decision.toolCall().name()));
     }
 
     /**

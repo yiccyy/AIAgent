@@ -9,6 +9,8 @@ import com.aiagent.agent.llm.model.LlmMessage;
 import com.aiagent.agent.tool.model.ToolResult;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
 
+import com.aiagent.agent.common.exception.AgentException;
+import java.util.Objects;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -63,7 +65,14 @@ public class ConversationEventPersistenceService {
     /** 保存一轮模型消息及其工具调用，确保工具执行前已经记录模型决策。 */
     public List<ConversationEventEntity> appendModelMessage(String conversationId, String taskId, String problemId,
         LlmMessage message, int modelRound) {
+        return appendModelMessage(conversationId, taskId, problemId, message, modelRound, null, 0);
+    }
+
+    /** 在同一事务中校验执行权并保存事件，避免旧实例污染后续任务历史。 */
+    public List<ConversationEventEntity> appendModelMessage(String conversationId, String taskId, String problemId,
+        LlmMessage message, int modelRound, String executorId, long executionVersion) {
         List<ConversationEventEntity> saved = transactionTemplate.execute(transaction -> {
+            validateExecutor(taskId, executorId, executionVersion);
             List<ConversationEventEntity> events = new ArrayList<>();
             ConversationEventEntity assistant = new ConversationEventEntity();
             assistant.setTaskId(taskId);
@@ -101,12 +110,20 @@ public class ConversationEventPersistenceService {
         ConversationEventEntity event = message(task, ConversationEventType.USER_MESSAGE, "USER", content,
             "COMPLETED");
         appendInCurrentTransaction(task.getConversationId(), List.of(event));
+        task.setContextEventSequence(event.getSequenceNo());
     }
 
     /** 保存整批工具结果，顺序沿用模型返回的工具调用位置。 */
     public List<ConversationEventEntity> appendToolResults(String conversationId, String taskId, String problemId,
         List<ToolResult> results, int modelRound) {
+        return appendToolResults(conversationId, taskId, problemId, results, modelRound, null, 0);
+    }
+
+    /** 在同一事务中校验执行权并保存事件，避免旧实例污染后续任务历史。 */
+    public List<ConversationEventEntity> appendToolResults(String conversationId, String taskId, String problemId,
+        List<ToolResult> results, int modelRound, String executorId, long executionVersion) {
         List<ConversationEventEntity> saved = transactionTemplate.execute(transaction -> {
+            validateExecutor(taskId, executorId, executionVersion);
             List<ConversationEventEntity> events = new ArrayList<>();
             for (int index = 0; index < results.size(); index++) {
                 ToolResult result = results.get(index);
@@ -121,6 +138,7 @@ public class ConversationEventPersistenceService {
                 event.setToolCallId(result.toolCallId());
                 event.setToolName(result.toolName());
                 event.setContent(result.content());
+                event.setSnapshotKey(result.snapshotKey());
                 event.setStatus("COMPLETED");
                 events.add(event);
             }
@@ -151,6 +169,20 @@ public class ConversationEventPersistenceService {
             conversationMapper.insertConversationEvent(event);
         }
         conversationMapper.updateNextEventSequence(conversationId, nextSequence, now);
+    }
+
+    /** 当前执行实例才能追加事件；旧测试入口没有执行实例时维持原有行为。 */
+    private void validateExecutor(String taskId, String executorId, long executionVersion) {
+        if (executorId == null) {
+            return;
+        }
+        AgentTaskEntity task = conversationMapper.lockTask(taskId);
+        if (task == null || !"RUNNING".equals(task.getStatus()) || task.isCancelRequested()
+            || !Objects.equals(executorId, task.getCurrentExecutorId())
+            || executionVersion != task.getExecutionVersion()
+            || task.getExecutionDeadlineAt() == null || !task.getExecutionDeadlineAt().isAfter(clock.instant())) {
+            throw AgentException.conflict("当前实例已经失去任务执行权，不能追加历史事件");
+        }
     }
 
     private ConversationEventEntity message(AgentTaskEntity task, ConversationEventType type,
@@ -188,6 +220,7 @@ public class ConversationEventPersistenceService {
                 result.getStatus() == null ? "COMPLETED" : result.getStatus().name());
             event.setToolCallId(result.getToolCallId());
             event.setToolName(result.getToolName());
+            event.setSnapshotKey(result.getSnapshotKey());
             event.setContent(formatToolResult(result));
             events.add(event);
         }

@@ -95,10 +95,13 @@ public class ModelContextBudgetService {
         List<LlmMessage> compacted = new ArrayList<>(messages);
         int latestToolIndex = latestToolMessageIndex(messages);
         for (int index = 0; index < messages.size(); index++) {
+            //最新的一次工具类型的步骤处理，原样保留
             if (index == latestToolIndex || messages.get(index).role() != LlmMessage.Role.TOOL) {
                 continue;
             }
+            //压缩
             compacted.set(index, compactToolMessage(messages.get(index)));
+            //当前这个工具压缩完，检查是否降到阈值以内，是的话结束压缩
             if (fits(estimate(compacted, tools, thinkingMode))) {
                 return compacted;
             }
@@ -119,13 +122,13 @@ public class ModelContextBudgetService {
     private LlmMessage compactToolMessage(LlmMessage message) {
         List<com.aiagent.agent.tool.model.ToolResult> results = message.toolResults().stream()
             .map(result -> new com.aiagent.agent.tool.model.ToolResult(result.toolCallId(), result.toolName(),
-                compactToolResult(result.content())))
+                compactToolResult(result.content(), result.snapshotKey()), result.snapshotKey()))
             .toList();
         return LlmMessage.tool(results);
     }
 
     /** 保留状态、完整性、证据和回读入口，避免旧结果压缩后变成无意义的省略提示。 */
-    private String compactToolResult(String content) {
+    private String compactToolResult(String content, String snapshotKey) {
         ObjectNode compacted = objectMapper.createObjectNode();
         try {
             JsonNode source = objectMapper.readTree(content);
@@ -137,6 +140,10 @@ public class ModelContextBudgetService {
             copyField(source, compacted, "readTool");
         } catch (JacksonException exception) {
             compacted.put("status", "COMPACTED");
+        }
+        if (!compacted.has("snapshotKey") && snapshotKey != null && !snapshotKey.isBlank()) {
+            compacted.put("snapshotKey", snapshotKey);
+            compacted.put("readTool", "readToolResultSnapshot");
         }
         compacted.put("resultMode", REFERENCE_ONLY_MODE);
         compacted.put("resultComplete", false);

@@ -26,6 +26,8 @@ public class ConversationEventEntity {
     private String toolCallId;
     private String toolName;
     private String toolArgumentsJson;
+    /** 工具执行表关联出的隐藏快照引用，不写入正常工具结果正文。 */
+    private String snapshotKey;
     private Long toolExecutionId;
     private String status;
     private Instant createdAt;

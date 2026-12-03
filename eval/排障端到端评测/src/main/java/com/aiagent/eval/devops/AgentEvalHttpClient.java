@@ -1,12 +1,16 @@
 package com.aiagent.eval.devops;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -40,9 +44,11 @@ public final class AgentEvalHttpClient {
     public EvalTrace runCase(AgentEvalCase caseData) throws IOException, InterruptedException {
         String conversationId = createConversation(caseData.getCaseId());
         List<EvalTrace.ToolCall> tools = new ArrayList<>();
+        List<EvalTrace.ModelCall> modelCalls = new ArrayList<>();
         List<EvalTrace.Evidence> evidences = new ArrayList<>();
         List<EvalTrace.AnswerClaim> claims = new ArrayList<>();
         List<String> turnTexts = new ArrayList<>();
+        List<EvalTrace.TurnObservation> turnObservations = new ArrayList<>();
         Long previousAssistantMessageId = null;
         String finalAnswer = "";
         String taskId = "";
@@ -56,22 +62,31 @@ public final class AgentEvalHttpClient {
         for (String input : inputs) {
             TurnResult turn = runTurn(conversationId, input, previousAssistantMessageId);
             taskId = turn.taskId();
-            previousAssistantMessageId = turn.assistantMessageId();
             status = turn.status();
             EvalTrace trace = getTraceUntilReady(taskId, turn);
+            previousAssistantMessageId = resolveAssistantMessageId(conversationId, turn, trace);
             String authoritativeAnswer = resolveAnswer(turn, trace);
             turnTexts.add(authoritativeAnswer);
             finalAnswer = authoritativeAnswer;
             status = resolveStatus(turn, trace);
+            modelCalls.addAll(trace.getModelCalls());
             tools.addAll(trace.getToolCalls());
             evidences.addAll(trace.getEvidences());
             claims.addAll(trace.getAnswerClaims());
             outcome = trace.getOutcome();
             errorCode = trace.getErrorCode();
             errorMessage = trace.getErrorMessage();
+            turnObservations.add(new EvalTrace.TurnObservation(taskId,
+                turn.firstTokenDurationMs(), turn.totalDurationMs()));
+            if (!"COMPLETED".equalsIgnoreCase(status)) {
+                // 首轮已经失败时没有合法的上一条助手消息，
+                // 继续发送补充信息只会制造次生错误。
+                break;
+            }
         }
         return new EvalTrace(taskId, status, outcome, finalAnswer, errorCode, errorMessage,
-            distinctTools(tools), distinctEvidences(evidences), distinctClaims(claims), turnTexts);
+            distinctModelCalls(modelCalls), distinctTools(tools), distinctEvidences(evidences),
+            distinctClaims(claims), turnTexts, turnObservations);
     }
 
     /** 使用数据库追踪中的终态结果兜底，避免 SSE 丢失结束事件造成质量评分误判。 */
@@ -152,26 +167,82 @@ public final class AgentEvalHttpClient {
             + (previousAssistantMessageId == null
                 ? "" : ",\"previousAssistantMessageId\":" + previousAssistantMessageId)
             + "}";
-        HttpRequest request = baseRequest("/api/v1/conversations/" + conversationId + "/tasks", body)
-            .header("Content-Type", "application/json").header("Accept", "text/event-stream")
+        long startedNanos = System.nanoTime();
+        String taskId = submitTask(conversationId, body);
+        HttpRequest request = baseRequest("/api/v1/tasks/" + taskId + "/events", "")
+            .header("Accept", "text/event-stream").GET().build();
+        HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            String errorBody = new String(response.body().readAllBytes(), StandardCharsets.UTF_8);
+            throw new IOException("读取评测任务事件失败: HTTP " + response.statusCode() + " " + errorBody);
+        }
+        try (InputStream stream = response.body()) {
+            return parseSse(stream, taskId, startedNanos);
+        }
+    }
+
+    /** 1、使用独立 JSON 接口提交任务；2、由任务 ID 连接事件流。 */
+    private String submitTask(String conversationId, String body) throws IOException, InterruptedException {
+        String path = "/api/v1/conversations/" + conversationId + "/tasks/submit";
+        HttpRequest request = baseRequest(path, body).header("Content-Type", "application/json")
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .POST(HttpRequest.BodyPublishers.ofString(body)).build();
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IOException("创建评测任务失败: HTTP " + response.statusCode() + " " + response.body());
+        JsonNode response = sendJson(request, 201);
+        String taskId = response.path("taskId").asText("");
+        if (taskId.isBlank()) {
+            throw new IOException("创建评测任务未返回 taskId");
         }
-        return parseSse(response.body());
+        return taskId;
+    }
+
+    /** 任务提前结束时 SSE 只返回最终事件。
+     * 从持久化消息补取下一轮所需的助手消息 ID。 */
+    private Long resolveAssistantMessageId(String conversationId, TurnResult turn, EvalTrace trace)
+        throws IOException, InterruptedException {
+        if (turn.assistantMessageId() != null) {
+            return turn.assistantMessageId();
+        }
+        if (!"COMPLETED".equalsIgnoreCase(trace.getStatus())) {
+            return null;
+        }
+        Long afterId = null;
+        while (true) {
+            String path = "/api/v1/conversations/" + conversationId + "/messages?limit=200"
+                + (afterId == null ? "" : "&afterId=" + afterId);
+            JsonNode messages = sendJson(baseRequest(path, "").GET().build(), 200);
+            for (JsonNode message : messages) {
+                if (turn.taskId().equals(message.path("taskId").asText())
+                    && "ASSISTANT".equals(message.path("role").asText())) {
+                    return message.path("id").asLong();
+                }
+                afterId = message.path("id").asLong();
+            }
+            if (messages.size() < 200) {
+                throw new IOException("已完成的评测任务缺少助手消息: " + turn.taskId());
+            }
+        }
     }
 
     private EvalTrace getTrace(String taskId) throws IOException, InterruptedException {
         HttpRequest request = baseRequest("/internal/eval/tasks/" + taskId + "/trace", "").GET().build();
         JsonNode node = sendJson(request, 200);
+        List<EvalTrace.ModelCall> modelCalls = new ArrayList<>();
+        for (JsonNode item : node.path("modelCalls")) {
+            modelCalls.add(new EvalTrace.ModelCall(node.path("taskId").asText(taskId),
+                item.path("modelRequestNumber").asInt(), item.path("usageSource").asText(""),
+                nullableInteger(item.path("promptTokens")), nullableInteger(item.path("completionTokens")),
+                nullableInteger(item.path("totalTokens")), nullableLong(item.path("firstTokenDurationMs")),
+                item.path("durationMs").asLong(), item.path("status").asText(""),
+                item.path("errorType").asText("")));
+        }
         List<EvalTrace.ToolCall> tools = new ArrayList<>();
         for (JsonNode item : node.path("toolCalls")) {
             tools.add(new EvalTrace.ToolCall(item.path("id").isNumber() ? item.path("id").asLong() : null,
                 item.path("toolCallId").asText(""), item.path("toolName").asText(""),
                 item.path("argumentsJson").asText("{}"), item.path("resultSentToModel").asText(""),
-                item.path("status").asText(""), item.path("errorMessage").asText("")));
+                item.path("status").asText(""), item.path("errorType").asText(""),
+                item.path("errorMessage").asText(""), item.path("attempts").asInt(),
+                nullableLong(item.path("durationMillis"))));
         }
         List<EvalTrace.Evidence> evidences = new ArrayList<>();
         for (JsonNode item : node.path("evidences")) {
@@ -189,7 +260,7 @@ public final class AgentEvalHttpClient {
         return new EvalTrace(node.path("taskId").asText(taskId), node.path("status").asText(""),
             node.path("outcome").asText(""), node.path("finalAnswer").asText(""),
             node.path("errorCode").asText(""), node.path("errorMessage").asText(""),
-            tools, evidences, claims, List.of());
+            modelCalls, tools, evidences, claims, List.of(), List.of());
     }
 
     /** 调用 Agent 已配置的同一模型完成语义 Judge，失败时由上层降级为 Judge failed。 */
@@ -240,44 +311,64 @@ public final class AgentEvalHttpClient {
         return result;
     }
 
-    private TurnResult parseSse(String body) throws IOException {
-        String taskId = "";
-        Long assistantMessageId = null;
-        String answer = "";
-        String status = "FAILED";
-        for (String block : body.split("\\R\\R+")) {
-            String data = dataFromBlock(block);
-            if (data.isBlank()) { continue; }
-            JsonNode event = objectMapper.readTree(data);
-            String type = event.path("type").asText("");
-            taskId = event.path("taskId").asText(taskId);
-            if (event.path("assistantMessageId").canConvertToLong()) {
-                assistantMessageId = event.path("assistantMessageId").asLong();
+    private TurnResult parseSse(InputStream stream, String taskId, long startedNanos) throws IOException {
+        SseAccumulator accumulator = new SseAccumulator();
+        accumulator.taskId = taskId;
+        StringBuilder data = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isEmpty()) {
+                    consumeSseData(data, accumulator, startedNanos);
+                    data.setLength(0);
+                } else if (line.startsWith("data:")) {
+                    if (data.length() > 0) { data.append('\n'); }
+                    data.append(line.substring(5).trim());
+                }
             }
-            if ("CONTENT_DELTA".equals(type)) {
-                answer += event.path("content").asText("");
-            }
-            if ("TASK_COMPLETED".equals(type)) {
-                status = "COMPLETED";
-                if (!event.path("answer").asText("").isBlank()) { answer = event.path("answer").asText(); }
-            }
-            if ("TASK_FAILED".equals(type)) { status = "FAILED"; }
         }
-        if (taskId.isBlank()) {
-            throw new IOException("Agent SSE 未返回 taskId");
-        }
-        return new TurnResult(taskId, assistantMessageId, answer, status);
+        consumeSseData(data, accumulator, startedNanos);
+        return accumulator.toResult(elapsedMillis(startedNanos));
     }
 
-    private String dataFromBlock(String block) {
-        StringBuilder result = new StringBuilder();
-        for (String line : block.split("\\R")) {
-            if (line.startsWith("data:")) {
-                if (result.length() > 0) { result.append('\n'); }
-                result.append(line.substring(5).trim());
-            }
+    /** 消费一条完整 SSE 事件，并在首个非空文本到达时记录用户侧 TTFT。 */
+    private void consumeSseData(StringBuilder data, SseAccumulator accumulator,
+        long startedNanos) throws IOException {
+        if (data.isEmpty()) { return; }
+        JsonNode event = objectMapper.readTree(data.toString());
+        String type = event.path("type").asText("");
+        accumulator.taskId = event.path("taskId").asText(accumulator.taskId);
+        if (event.path("assistantMessageId").canConvertToLong()) {
+            accumulator.assistantMessageId = event.path("assistantMessageId").asLong();
         }
-        return result.toString();
+        if ("CONTENT_DELTA".equals(type)) {
+            String content = event.path("content").asText("");
+            accumulator.answer.append(content);
+            if (!content.isEmpty() && accumulator.firstTokenDurationMs == null) {
+                accumulator.firstTokenDurationMs = elapsedMillis(startedNanos);
+            }
+        } else if ("TASK_COMPLETED".equals(type)) {
+            accumulator.status = "COMPLETED";
+            String answer = event.path("answer").asText("");
+            if (!answer.isBlank()) {
+                accumulator.answer.setLength(0);
+                accumulator.answer.append(answer);
+            }
+        } else if ("TASK_FAILED".equals(type)) {
+            accumulator.status = "FAILED";
+        }
+    }
+
+    private long elapsedMillis(long startedNanos) {
+        return Math.max(0, (System.nanoTime() - startedNanos) / 1_000_000L);
+    }
+
+    private Integer nullableInteger(JsonNode node) {
+        return node.isNumber() ? node.asInt() : null;
+    }
+
+    private Long nullableLong(JsonNode node) {
+        return node.isNumber() ? node.asLong() : null;
     }
 
     private JsonNode sendJson(HttpRequest request, int expectedStatus) throws IOException, InterruptedException {
@@ -306,6 +397,12 @@ public final class AgentEvalHttpClient {
         return values.stream().filter(item -> seen.add(item.getId() + ":" + item.getToolCallId())).toList();
     }
 
+    private List<EvalTrace.ModelCall> distinctModelCalls(List<EvalTrace.ModelCall> values) {
+        Set<String> seen = new HashSet<>();
+        return values.stream().filter(item -> seen.add(
+            item.getTaskId() + ":" + item.getModelRequestNumber())).toList();
+    }
+
     private List<EvalTrace.Evidence> distinctEvidences(List<EvalTrace.Evidence> values) {
         Set<Long> seen = new HashSet<>();
         return values.stream().filter(item -> seen.add(item.getId())).toList();
@@ -322,17 +419,38 @@ public final class AgentEvalHttpClient {
         private final Long assistantMessageId;
         private final String answer;
         private final String status;
+        private final Long firstTokenDurationMs;
+        private final long totalDurationMs;
 
-        private TurnResult(String taskId, Long assistantMessageId, String answer, String status) {
+        private TurnResult(String taskId, Long assistantMessageId, String answer, String status,
+            Long firstTokenDurationMs, long totalDurationMs) {
             this.taskId = taskId;
             this.assistantMessageId = assistantMessageId;
             this.answer = answer;
             this.status = status;
+            this.firstTokenDurationMs = firstTokenDurationMs;
+            this.totalDurationMs = totalDurationMs;
         }
 
         private String taskId() { return taskId; }
         private Long assistantMessageId() { return assistantMessageId; }
         private String answer() { return answer; }
         private String status() { return status; }
+        private Long firstTokenDurationMs() { return firstTokenDurationMs; }
+        private long totalDurationMs() { return totalDurationMs; }
+    }
+
+    /** 流式读取期间累计必要字段，避免把完整 SSE 正文再次复制到内存。 */
+    private static final class SseAccumulator {
+        private String taskId = "";
+        private Long assistantMessageId;
+        private final StringBuilder answer = new StringBuilder();
+        private String status = "FAILED";
+        private Long firstTokenDurationMs;
+
+        private TurnResult toResult(long totalDurationMs) {
+            return new TurnResult(taskId, assistantMessageId, answer.toString(), status,
+                firstTokenDurationMs, totalDurationMs);
+        }
     }
 }

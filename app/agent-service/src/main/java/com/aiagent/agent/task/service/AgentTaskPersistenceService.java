@@ -9,6 +9,7 @@ import com.aiagent.agent.conversation.entity.ConversationEntity;
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
 import com.aiagent.agent.conversation.enums.ConversationMode;
 import com.aiagent.agent.conversation.enums.ConversationStatus;
+import com.aiagent.agent.conversation.enums.ConversationTitleSource;
 import com.aiagent.agent.conversation.enums.MessageRole;
 import com.aiagent.agent.conversation.enums.MessageStatus;
 import com.aiagent.agent.conversation.repository.ConversationMapper;
@@ -63,15 +64,20 @@ public class AgentTaskPersistenceService {
     private final AgentTaskProperties taskProperties;
     private final ToolExecutionLifecycleService toolExecutionLifecycleService;
     private final Clock clock;
+    private final ConversationEventPersistenceService conversationEventPersistenceService;
+    private com.aiagent.agent.observability.management.RuntimeObservationRecorder observationRecorder;
 
-    /** 可选注入以兼容旧测试和历史数据库迁移；生产环境必须启用事件事务写入。 */
+    /** 事务内的模式和状态历史与业务事实一并提交，关闭观测时不访问新增表。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private ConversationEventPersistenceService conversationEventPersistenceService;
+    public void setObservationRecorder(
+        com.aiagent.agent.observability.management.RuntimeObservationRecorder recorder) {
+        this.observationRecorder = recorder;
+    }
 
     /**
      * 创建任务及其用户、助手消息占位，保证同一幂等请求不会重复启动 Agent。
      *
-     * 创建步骤：1、检查重复请求；2、锁定会话并校验上一条消息；
+     * 创建步骤：1、锁定会话并校验重复请求；2、确认会话和上一条消息；
      * 3、创建系统、用户和助手消息；4、创建任务并标记会话正在执行。
      */
     public Mono<TaskStartResult> createTaskReactive(UserRequestContext userContext, String conversationId,
@@ -241,6 +247,12 @@ public class AgentTaskPersistenceService {
             TaskResult taskResult = new TaskResult(TaskStatus.INTERRUPTED.name(),
                 partialAnswer, task.getModelRequestCount(), "TASK_HEARTBEAT_TIMEOUT",
                 "任务执行实例已失联，请重新提交消息继续排查", List.of());
+            if (partialAnswer.isBlank()) {
+                taskResult = new TaskResult(TaskStatus.INTERRUPTED.name(),
+                    "任务执行实例已失联，未形成完整回答，请重新提交消息继续排查。",
+                    task.getModelRequestCount(), "TASK_HEARTBEAT_TIMEOUT",
+                    "任务执行实例已失联，请重新提交消息继续排查", List.of());
+            }
             finishTaskInTransaction(TaskStartResult.created(task, null, null, null), taskResult, false);
             return true;
         })));
@@ -260,6 +272,12 @@ public class AgentTaskPersistenceService {
             TaskResult taskResult = new TaskResult(TaskStatus.INTERRUPTED.name(), partialAnswer,
                 task.getModelRequestCount(), "TASK_HEARTBEAT_TIMEOUT",
                 "任务执行实例已失联，请重新提交消息继续排查", List.of());
+            if (partialAnswer.isBlank()) {
+                taskResult = new TaskResult(TaskStatus.INTERRUPTED.name(),
+                    "任务执行实例已失联，未形成完整回答，请重新提交消息继续排查。",
+                    task.getModelRequestCount(), "TASK_HEARTBEAT_TIMEOUT",
+                    "任务执行实例已失联，请重新提交消息继续排查", List.of());
+            }
             finishTaskInTransaction(TaskStartResult.created(task, null, null, null), taskResult, false);
             return true;
         })));
@@ -301,11 +319,22 @@ public class AgentTaskPersistenceService {
     /** 1、事务内再次检查重复请求；2、创建消息与任务。 */
     private TaskStartResult createTaskInTransaction(UserRequestContext userContext,
         String conversationId, CreateTaskRequest request, String idempotencyKey) {
+        ConversationEntity conversation = conversationMapper.lockConversation(
+            conversationId, userContext.tenantId(), userContext.userId());
+        if (conversation == null) {
+            throw AgentException.notFound("会话不存在");
+        }
+        // 先锁会话再检查幂等键，保证同时到达的重试看到第一笔事务的结果。
         AgentTaskEntity existingTask = conversationMapper.findTaskByIdempotency(conversationId, idempotencyKey);
         if (existingTask != null) {
+            if (!TaskRequestHash.calculate(request).equals(existingTask.getRequestHash())) {
+                throw AgentException.conflict("Idempotency-Key 已用于其他任务请求");
+            }
             return TaskStartResult.existing(existingTask);
         }
-        ConversationEntity conversation = lockAvailableConversation(userContext, conversationId);
+        ensureConversationAvailable(conversation);
+        boolean titleGenerationNeeded = conversation.getNextSequence() == 1
+            && ConversationTitleSource.DEFAULT.name().equals(conversation.getTitleSource());
         validateCurrentProblem(conversation, request.currentProblemId());
         validatePreviousAssistantMessage(conversationId, request.previousAssistantMessageId());
         String taskId = UUID.randomUUID().toString();
@@ -316,13 +345,13 @@ public class AgentTaskPersistenceService {
         ConversationMode mode = ConversationMode.valueOf(conversation.getMode());
         String systemPrompt = promptProperties.getSystemPrompt(mode);
         return insertTaskAndMessages(userContext, conversation, problem, request, idempotencyKey, taskId,
-            systemPrompt, now);
+            systemPrompt, now, titleGenerationNeeded);
     }
 
     /** 1、写入三条基础消息；2、写入任务；3、返回后续执行所需数据。 */
     private TaskStartResult insertTaskAndMessages(UserRequestContext userContext,
         ConversationEntity conversation, ProblemEntity problem, CreateTaskRequest request, String idempotencyKey,
-        String taskId, String systemPrompt, Instant now) {
+        String taskId, String systemPrompt, Instant now, boolean titleGenerationNeeded) {
         String conversationId = conversation.getId();
         String problemId = problem == null ? null : problem.getId();
         ConversationMessageEntity systemMessage = insertCompletedMessage(conversationId, problemId,
@@ -336,13 +365,11 @@ public class AgentTaskPersistenceService {
         AgentTaskEntity task = insertTask(userContext, conversationId,
             problem == null ? null : problem.getId(), idempotencyKey,
             taskId, userMessage.getId(), assistantMessage.getId(), request, systemPrompt, now);
-        if (conversationEventPersistenceService != null) {
-            conversationEventPersistenceService.appendUserEventInCurrentTransaction(task, userMessage.getContent());
-        }
+        conversationEventPersistenceService.appendUserEventInCurrentTransaction(task, userMessage.getContent());
         logAfterCommit(HarnessLog.event("TASK_CREATED", taskId).field("conversationId", conversationId)
             .field("mode", conversation.getMode()), false);
         return TaskStartResult.created(task, ConversationMode.valueOf(conversation.getMode()),
-            systemMessage, userMessage, assistantMessage);
+            systemMessage, userMessage, assistantMessage, titleGenerationNeeded);
     }
 
     /**
@@ -362,12 +389,10 @@ public class AgentTaskPersistenceService {
         taskResult.toolExecutions().forEach(result ->
             toolExecutionLifecycleService.saveCompletedExecutionInCurrentTransaction(currentTask, result, now));
         toolExecutionLifecycleService.completeUnfinishedExecutionsInCurrentTransaction(currentTask.getId(), now);
-        if (conversationEventPersistenceService != null) {
-            String userContent = taskStartResult.userMessage() == null
-                ? "" : taskStartResult.userMessage().getContent();
-            conversationEventPersistenceService.appendTaskEventsInCurrentTransaction(currentTask, userContent,
-                taskResult.toolExecutions(), taskResult.assistantContent(), taskResult.status());
-        }
+        String userContent = taskStartResult.userMessage() == null
+            ? "" : taskStartResult.userMessage().getContent();
+        conversationEventPersistenceService.appendTaskEventsInCurrentTransaction(currentTask, userContent,
+            taskResult.toolExecutions(), taskResult.assistantContent(), taskResult.status());
         updateProblemAfterTask(currentTask, taskResult, now);
         boolean succeeded = TaskStatus.COMPLETED.name().equals(taskResult.status());
         conversationMapper.updateUserMessageContextUsage(currentTask.getUserMessageId(), currentTask.getId(),
@@ -489,6 +514,7 @@ public class AgentTaskPersistenceService {
             TaskOutcome.RESOLVED.name().equals(result.outcome()) ? task.getConfidence() : null,
             TaskOutcome.RESOLVED.name().equals(result.outcome()) ? task.getNextStep() : null, now);
         requireSingleChange(changed, "Problem 状态已经变化，拒绝覆盖新的排查结果");
+        recordProblemStatus(problem, task.getId(), status, now);
     }
 
     /** 1、用户确认等待进入 WAITING_USER；2、解决进入 RESOLVED；3、其他结果保留 OPEN。 */
@@ -546,6 +572,9 @@ public class AgentTaskPersistenceService {
         AgentTaskEntity task = createTaskEntity(userContext, conversationId, problemId, idempotencyKey, taskId,
             userMessageId, assistantMessageId, request, systemPrompt, now);
         conversationMapper.insertTask(task);
+        if (observationRecorder != null) {
+            observationRecorder.taskCreated(task.getId(), problemId == null ? "KNOWLEDGE" : "PROBLEM");
+        }
         return task;
     }
 
@@ -562,6 +591,7 @@ public class AgentTaskPersistenceService {
         task.setUserMessageId(userMessageId);
         task.setAssistantMessageId(assistantMessageId);
         task.setIdempotencyKey(idempotencyKey);
+        task.setRequestHash(TaskRequestHash.calculate(request));
         task.setStatus(TaskStatus.RUNNING.name());
         task.setCurrentStage(problemId == null ? null : ProblemStage.INIT.name());
         task.setCheckpoint(problemId == null ? null : ProblemStage.INIT.name());
@@ -580,21 +610,14 @@ public class AgentTaskPersistenceService {
         return task;
     }
 
-    /** 1、按用户锁定会话；2、确认会话可用且没有其他任务。 */
-    private ConversationEntity lockAvailableConversation(UserRequestContext userContext,
-        String conversationId) {
-        ConversationEntity conversation = conversationMapper.lockConversation(
-            conversationId, userContext.tenantId(), userContext.userId());
-        if (conversation == null) {
-            throw AgentException.notFound("会话不存在");
-        }
+    /** 确认已锁定的会话可用且没有其他任务。 */
+    private void ensureConversationAvailable(ConversationEntity conversation) {
         if (!ConversationStatus.ACTIVE.name().equals(conversation.getStatus())) {
             throw AgentException.conflict("会话当前不可执行任务");
         }
         if (conversation.getActiveTaskId() != null) {
             throw AgentException.conflict("该会话已有正在执行的任务");
         }
-        return conversation;
     }
 
     /** 1、读取最近完成的助手消息；2、确认请求基于最新会话内容。 */
@@ -634,6 +657,7 @@ public class AgentTaskPersistenceService {
             if (ProblemStatus.WAITING_USER.name().equals(problem.getStatus())) {
                 int changed = conversationMapper.reopenProblem(problem.getId(), problem.getVersion(), now);
                 requireSingleChange(changed, "问题状态已变化，请重新提交");
+                recordProblemStatus(problem, null, ProblemStatus.OPEN.name(), now);
                 problem.setStatus(ProblemStatus.OPEN.name());
                 problem.setWaitingType(null);
                 problem.setWaitingData(null);
@@ -657,6 +681,9 @@ public class AgentTaskPersistenceService {
         problem.setCreatedAt(now);
         problem.setUpdatedAt(now);
         conversationMapper.insertProblem(problem);
+        if (observationRecorder != null) {
+            observationRecorder.problemChanged(problem.getTenantId(), problem.getId(), null, null, "OPEN", now);
+        }
         return problem;
     }
 
@@ -673,6 +700,15 @@ public class AgentTaskPersistenceService {
         }
         requireSingleChange(conversationMapper.pauseProblem(oldProblem.getId(), oldProblem.getVersion(), now),
             "旧 Problem 状态已变化，请重新提交");
+        recordProblemStatus(oldProblem, null, ProblemStatus.PAUSED.name(), now);
+    }
+
+    /** 状态历史仅记录真正变化的元数据，不保存问题标题、结论或用户输入。 */
+    private void recordProblemStatus(ProblemEntity problem, String taskId, String status, Instant now) {
+        if (observationRecorder != null) {
+            observationRecorder.problemChanged(problem.getTenantId(), problem.getId(), taskId,
+                problem.getStatus(), status, now);
+        }
     }
 
     /** 1、默认继续当前 Problem；2、只接受用户明确指定的新 Problem 操作。 */

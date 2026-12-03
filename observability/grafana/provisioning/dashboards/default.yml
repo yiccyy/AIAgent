@@ -1,0 +1,7 @@
+# 面板由版本管理文件提供，容器重建后可恢复。
+apiVersion: 1
+providers:
+  - name: aiagent
+    folder: AIAgent
+    options:
+      path: /var/lib/grafana/dashboards

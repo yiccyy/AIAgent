@@ -4,6 +4,7 @@ import com.aiagent.agent.common.user.UserRequestContext;
 import com.aiagent.agent.config.database.DatabaseOperationExecutor;
 import com.aiagent.agent.conversation.entity.ConversationEntity;
 import com.aiagent.agent.conversation.entity.ConversationMessageEntity;
+import com.aiagent.agent.conversation.api.ConversationResponse;
 import com.aiagent.agent.conversation.repository.ConversationMapper;
 import com.aiagent.agent.problem.entity.EvidenceEntity;
 import com.aiagent.agent.problem.service.EvidencePresentationService;
@@ -72,5 +73,22 @@ class ConversationQueryServiceTests {
                 .contains("优惠券适用范围=movie")
                 .doesNotContain("[证据: #92]"))
             .verifyComplete();
+    }
+
+    @Test
+    void shouldReadAuthoritativeConversationActivityById() {
+        ConversationEntity conversation = new ConversationEntity();
+        conversation.setId("conversation-1");
+        conversation.setMode("KNOWLEDGE");
+        conversation.setActiveTaskId("task-1");
+        when(conversationMapper.findConversation("conversation-1", "tenant-1", "user-1"))
+            .thenReturn(conversation);
+
+        ConversationResponse response = queryService.getConversation(
+            new UserRequestContext("tenant-1", "user-1"), "conversation-1");
+
+        assertThat(response.id()).isEqualTo("conversation-1");
+        assertThat(response.activeTaskId()).isEqualTo("task-1");
+        assertThat(response.mode()).isEqualTo("KNOWLEDGE");
     }
 }

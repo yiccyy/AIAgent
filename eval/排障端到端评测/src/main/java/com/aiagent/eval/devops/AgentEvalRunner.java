@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import tools.jackson.databind.ObjectMapper;
 
@@ -32,9 +33,13 @@ public final class AgentEvalRunner {
     /** 按命令行参数执行评测，基础设施故障与 Agent 质量结果分开统计。 */
     public RunSummary run(Arguments arguments) throws Exception {
         Path evalDir = arguments.evalDir();
-        Path defaultCasePath = evalDir.resolve("entry_development".equals(arguments.suite())
+        Path fallbackCasePath = evalDir.resolve("entry_development".equals(arguments.suite())
             ? "入口服务端到端开发集.json" : "cases.json");
-        Path casePath = arguments.caseFile() == null ? defaultCasePath : Path.of(arguments.caseFile());
+        Path suitePath = evalDir.resolve("suites.json");
+        Path defaultCasePath = arguments.caseFile() == null
+            ? resourceLoader.resolveSuiteCasePath(suitePath, arguments.suite(), fallbackCasePath)
+            : Path.of(arguments.caseFile());
+        Path casePath = defaultCasePath;
         List<AgentEvalCase> cases = resourceLoader.loadCases(casePath);
         if (arguments.suite() != null) {
             cases = resourceLoader.selectSuite(evalDir.resolve("suites.json"), arguments.suite(), cases);
@@ -77,8 +82,8 @@ public final class AgentEvalRunner {
             EvalTrace trace = client.runCase(item);
             if (!"COMPLETED".equalsIgnoreCase(trace.getStatus())) {
                 String error = formatTaskFailure(trace);
-                return isInfrastructureFailure(error)
-                    ? CaseResult.infrastructure(item, error) : CaseResult.failed(item, error);
+                return isInfrastructureFailure(trace, error)
+                    ? CaseResult.infrastructure(item, error, trace) : CaseResult.failed(item, error, trace);
             }
             RuleScore score = scorer.score(item, trace);
             JudgeResult judge = skipJudge ? JudgeResult.skipped() : judge(client, item, trace, score);
@@ -97,12 +102,17 @@ public final class AgentEvalRunner {
     }
 
     /** 仅依据错误码和错误文本识别可直接确认的外部依赖失败。 */
-    private boolean isInfrastructureFailure(String error) {
+    private boolean isInfrastructureFailure(EvalTrace trace, String error) {
         String text = error.toLowerCase();
-        return text.contains("quota") || text.contains("rate limit") || text.contains("429")
+        boolean textMatched = text.contains("quota") || text.contains("rate limit") || text.contains("429")
             || text.contains("timeout") || text.contains("timed out") || text.contains("connection")
             || text.contains("refused") || text.contains("unavailable") || text.contains("gateway")
             || text.contains("额度") || text.contains("超时") || text.contains("连接");
+        if (textMatched) { return true; }
+        return trace.getModelCalls().stream().map(EvalTrace.ModelCall::getErrorType)
+            .map(String::toLowerCase).anyMatch(type -> type.contains("permissiondenied")
+                || type.contains("ratelimit") || type.contains("timeout")
+                || type.contains("connection") || type.contains("unavailable"));
     }
 
     private JudgeResult judge(AgentEvalHttpClient client, AgentEvalCase item, EvalTrace trace, RuleScore score) {
@@ -354,6 +364,7 @@ public final class AgentEvalRunner {
             && "success".equals(x.judge.getStatus())).count();
         metrics.put("judge_success", judgeSuccess);
         metrics.put("judge_success_rate", results.isEmpty() ? 0 : round(judgeSuccess * 1.0 / results.size()));
+        metrics.put("observability", observability(results));
         Map<String, Map<String, Object>> dimensions = new LinkedHashMap<>();
         for (CaseResult item : eligible) {
             for (RuleCheck check : item.ruleScore.getChecks()) {
@@ -388,6 +399,7 @@ public final class AgentEvalRunner {
         text.append("- 执行失败：")
             .append(results.stream().filter(x -> "execution_failed".equals(x.executionStatus)).count())
             .append("\n\n");
+        appendObservability(text, results);
         text.append("## Case 清单\n\n");
         text.append("| Case | 执行状态 | 规则分 | 通过 | Judge | 第一处偏差 | 失败项 |\n")
             .append("|---|---|---:|---|---|---|---|\n");
@@ -402,6 +414,89 @@ public final class AgentEvalRunner {
                 .append(deviation).append('|').append(issues.replace('|', '/')).append("|\n");
         }
         return text.toString();
+    }
+
+    /** 只聚合已经取得追踪快照的任务，执行链路完全失败时由缺失数量体现。 */
+    private EvalObservabilityStats observability(List<CaseResult> results) {
+        return EvalObservabilityStats.from(results.stream().map(CaseResult::getTrace)
+            .filter(java.util.Objects::nonNull).toList());
+    }
+
+    /** 报告直接展示核心观测值，无需依赖 Prometheus 或数据库查询工具。 */
+    private void appendObservability(StringBuilder text, List<CaseResult> results) {
+        EvalObservabilityStats stats = observability(results);
+        text.append("## 执行观测\n\n");
+        text.append("- TTFT：样本 ").append(stats.getFirstToken().getSampleCount())
+            .append("，缺失 ").append(stats.getFirstToken().getMissingCount())
+            .append("，P50 ").append(formatMillis(stats.getFirstToken().getP50Ms()))
+            .append("，P95 ").append(formatMillis(stats.getFirstToken().getP95Ms()))
+            .append("，最大 ").append(formatMillis(stats.getFirstToken().getMaxMs())).append('\n');
+        text.append("- 端到端：平均 ").append(formatMillis(stats.getEndToEnd().getAverageMs()))
+            .append("，P95 ").append(formatMillis(stats.getEndToEnd().getP95Ms())).append('\n');
+        text.append("- 模型：调用 ").append(stats.getModel().getCallCount())
+            .append(" 次，成功 ").append(stats.getModel().getSucceededCount())
+            .append(" 次，非成功 ").append(stats.getModel().getFailedCount())
+            .append(" 次，用量完整 ").append(stats.getModel().getUsageAvailableCount())
+            .append(" 次，缺失 ").append(stats.getModel().getUsageMissingCount())
+            .append(" 次，模型耗时 P95 ")
+            .append(formatMillis(stats.getModel().getDuration().getP95Ms())).append('\n');
+        text.append("- Token：输入 ").append(stats.getModel().getPromptTokens())
+            .append("，输出 ").append(stats.getModel().getCompletionTokens())
+            .append("，合计 ").append(stats.getModel().getTotalTokens()).append('\n');
+        if (!stats.getModel().getFailureTypes().isEmpty()) {
+            text.append("- 模型失败类型：").append(stats.getModel().getFailureTypes()).append('\n');
+        }
+        text.append("- 工具：调用 ").append(stats.getTool().getCallCount())
+            .append(" 次，成功 ").append(stats.getTool().getSucceededCount())
+            .append(" 次，非成功 ").append(stats.getTool().getFailedCount())
+            .append(" 次，P95 ").append(formatMillis(stats.getTool().getDuration().getP95Ms())).append("\n\n");
+        appendCaseObservability(text, results);
+        appendToolBreakdown(text, stats);
+    }
+
+    /** 每个 Case 一行，便于快速定位高 Token、高 TTFT 或高工具耗时任务。 */
+    private void appendCaseObservability(StringBuilder text, List<CaseResult> results) {
+        text.append("### Case 观测明细\n\n");
+        text.append("| Case | 任务轮次 | TTFT P95 | 端到端耗时 | 模型调用 | 模型耗时 P95 | ")
+            .append("输入 Token | 输出 Token | ")
+            .append("工具调用 | 工具非成功 | 工具总耗时 |\n")
+            .append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+        for (CaseResult result : results) {
+            EvalObservabilityStats stats = result.trace == null
+                ? EvalObservabilityStats.from(List.of()) : EvalObservabilityStats.from(List.of(result.trace));
+            text.append('|').append(result.caseData.getCaseId()).append('|').append(stats.getTurnCount()).append('|')
+                .append(formatMillis(stats.getFirstToken().getP95Ms())).append('|')
+                .append(formatMillis(stats.getEndToEnd().getMaxMs())).append('|')
+                .append(stats.getModel().getCallCount()).append('|')
+                .append(formatMillis(stats.getModel().getDuration().getP95Ms())).append('|')
+                .append(stats.getModel().getPromptTokens())
+                .append('|').append(stats.getModel().getCompletionTokens()).append('|')
+                .append(stats.getTool().getCallCount()).append('|').append(stats.getTool().getFailedCount())
+                .append('|').append(formatMillis(stats.getTool().getTotalDurationMs())).append("|\n");
+        }
+        text.append('\n');
+    }
+
+    /** 按工具名拆分调用量和耗时，判断瓶颈集中在哪个外部能力。 */
+    private void appendToolBreakdown(StringBuilder text, EvalObservabilityStats stats) {
+        text.append("### 工具观测明细\n\n");
+        text.append("| 工具 | 调用 | 成功 | 非成功 | 平均耗时 | P95 |\n")
+            .append("|---|---:|---:|---:|---:|---:|\n");
+        for (EvalObservabilityStats.ToolNameStats tool : stats.getTool().getByName()) {
+            text.append('|').append(tool.getToolName()).append('|').append(tool.getCallCount()).append('|')
+                .append(tool.getSucceededCount()).append('|')
+                .append(tool.getCallCount() - tool.getSucceededCount()).append('|')
+                .append(formatMillis(tool.getDuration().getAverageMs())).append('|')
+                .append(formatMillis(tool.getDuration().getP95Ms())).append("|\n");
+        }
+        if (stats.getTool().getByName().isEmpty()) {
+            text.append("|-|0|0|0|-|-|\n");
+        }
+        text.append("\nP95 采用最近秩：`ceil(样本数 × 0.95)` 对应的真实样本值。\n\n");
+    }
+
+    private String formatMillis(Long value) {
+        return value == null ? "-" : String.format(Locale.ROOT, "%.3fs", value / 1000.0);
     }
 
     private double round(double value) { return Math.round(value * 10000.0) / 10000.0; }
@@ -433,8 +528,16 @@ public final class AgentEvalRunner {
             return new CaseResult(c, "execution_failed", error, null, null, null);
         }
 
+        static CaseResult failed(AgentEvalCase c, String error, EvalTrace trace) {
+            return new CaseResult(c, "execution_failed", error, trace, null, null);
+        }
+
         static CaseResult infrastructure(AgentEvalCase c, String error) {
             return new CaseResult(c, "infra_failed", error, null, null, null);
+        }
+
+        static CaseResult infrastructure(AgentEvalCase c, String error, EvalTrace trace) {
+            return new CaseResult(c, "infra_failed", error, trace, null, null);
         }
 
         public AgentEvalCase getCaseData() { return caseData; }

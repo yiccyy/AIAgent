@@ -10,6 +10,7 @@ import com.aiagent.agent.llm.model.ThinkingMode;
 import com.aiagent.agent.llm.Llm;
 import com.aiagent.agent.llm.model.LlmChunk;
 import com.aiagent.agent.model.AgentExecutionContext;
+import com.aiagent.agent.tool.model.ToolCall;
 import com.aiagent.agent.tool.model.ToolCallLimitTracker;
 import com.aiagent.agent.tool.model.ToolResult;
 import com.aiagent.agent.tool.service.ToolCallComparisonKeyGenerator;
@@ -59,7 +60,7 @@ class ModelContextManagerTests {
 
         assertThat(plan.requiresCompression()).isTrue();
         assertThat(plan.stages()).containsExactly(ContextCompressionStage.TOOL_RESULT_AGING,
-            ContextCompressionStage.CONVERSATION_ROUND_COLLAPSE, ContextCompressionStage.FULL_SUMMARY);
+            ContextCompressionStage.TOOL_INTERACTION_COLLAPSE, ContextCompressionStage.FULL_SUMMARY);
     }
 
     @Test
@@ -74,7 +75,7 @@ class ModelContextManagerTests {
             LlmMessage.tool(List.of(new ToolResult("call-1", "query_log", sourceToolResult())))));
         ModelContextManager manager = new ModelContextManager(
             new ModelContextBudgetService(estimator, properties, objectMapper),
-            new ContextCompressionPlanner(estimator, properties), new ConversationRoundCollapseProcessor(),
+            new ContextCompressionPlanner(estimator, properties), new ToolInteractionCollapseProcessor(),
             new FullContextSummaryProcessor(toolSummaryLlm, estimator),
             new ToolSummaryBuilder(toolSummaryLlm, objectMapper, codec), codec);
 
@@ -85,26 +86,63 @@ class ModelContextManagerTests {
         assertThat(request.messages()).flatExtracting(LlmMessage::toolResults)
             .anyMatch(result -> result.content().contains("REFERENCE_ONLY"));
         assertThat(context.getToolSummary()).contains("confirmedFindings", "\"evidenceIds\":[7]");
+        assertThat(codec.readToolCallIds(context.getToolSummary(), context.getProblemId())).contains("call-1");
     }
 
     @Test
-    void shouldCollapseOldAssistantRoundsAndKeepToolCalls() {
-        ConversationRoundCollapseProcessor processor = new ConversationRoundCollapseProcessor();
+    void shouldRemoveSummarizedOldToolInteractionsAsCompleteGroups() {
+        ToolInteractionCollapseProcessor processor = new ToolInteractionCollapseProcessor();
+        ToolCall firstCall = new ToolCall("call-1", "function", "query_log", "{}");
+        ToolCall thirdCall = new ToolCall("call-3", "function", "query_metric", "{}");
+        ToolCall recentCall = new ToolCall("call-5", "function", "query_status", "{}");
         List<LlmMessage> messages = List.of(
             LlmMessage.system("系统"), LlmMessage.user("问题"),
-            LlmMessage.assistant("第一轮", List.of()), LlmMessage.tool(List.of()),
-            LlmMessage.assistant("第二轮", List.of()), LlmMessage.tool(List.of()),
-            LlmMessage.assistant("第三轮", List.of()), LlmMessage.tool(List.of()),
-            LlmMessage.assistant("第四轮", List.of()), LlmMessage.tool(List.of()),
-            LlmMessage.assistant("第五轮", List.of()), LlmMessage.tool(List.of()));
+            LlmMessage.assistant("第一轮工具调用", List.of(firstCall)),
+            LlmMessage.tool(List.of(compactedResult("call-1", "query_log"))),
+            LlmMessage.assistant("第二轮普通结论", List.of()),
+            LlmMessage.assistant("第三轮工具调用", List.of(thirdCall)),
+            LlmMessage.tool(List.of(compactedResult("call-3", "query_metric"))),
+            LlmMessage.assistant("第四轮", List.of()),
+            LlmMessage.assistant("第五轮最新工具调用", List.of(recentCall)),
+            LlmMessage.tool(List.of(compactedResult("call-5", "query_status"))));
 
-        LlmRequest collapsed = processor.collapse(new LlmRequest(messages, List.of(), ThinkingMode.FAST), 2);
+        LlmRequest request = new LlmRequest(messages, List.of(), ThinkingMode.FAST);
+        LlmRequest collapsed = processor.collapse(request, 2, java.util.Set.of("call-1", "call-3", "call-5"));
 
-        assertThat(collapsed.messages().get(2).content()).contains("历史轮次已折叠");
-        assertThat(collapsed.messages().get(4).content()).contains("历史轮次已折叠");
-        assertThat(collapsed.messages().get(6).content()).contains("历史轮次已折叠");
-        assertThat(collapsed.messages().get(8).content()).isEqualTo("第四轮");
-        assertThat(collapsed.messages().get(10).content()).isEqualTo("第五轮");
+        assertThat(collapsed.messages()).extracting(LlmMessage::content)
+            .containsExactly("系统", "问题", "第一轮工具调用", "第二轮普通结论", "第三轮工具调用", "第四轮",
+                "第五轮最新工具调用", "");
+        assertThat(collapsed.messages()).flatExtracting(LlmMessage::toolCalls).containsExactly(recentCall);
+        assertThat(collapsed.messages()).flatExtracting(LlmMessage::toolResults)
+            .extracting(ToolResult::toolCallId).containsExactly("call-5");
+        assertThat(request.messages()).containsExactlyElementsOf(messages);
+    }
+
+    @Test
+    void shouldKeepOldToolInteractionWhenSummaryOrResultIsIncomplete() {
+        ToolInteractionCollapseProcessor processor = new ToolInteractionCollapseProcessor();
+        ToolCall firstCall = new ToolCall("call-1", "function", "query_log", "{}");
+        ToolCall secondCall = new ToolCall("call-2", "function", "query_metric", "{}");
+        ToolCall thirdCall = new ToolCall("call-3", "function", "query_status", "{}");
+        ToolCall fourthCall = new ToolCall("call-4", "function", "query_trace", "{}");
+        List<LlmMessage> messages = List.of(
+            LlmMessage.assistant("摘要未覆盖全部调用", List.of(firstCall, secondCall)),
+            LlmMessage.tool(List.of(compactedResult("call-1", "query_log"),
+                compactedResult("call-2", "query_metric"))),
+            LlmMessage.assistant("未经一级压缩", List.of(thirdCall)),
+            LlmMessage.tool(List.of(new ToolResult("call-3", "query_status", "{}"))),
+            LlmMessage.assistant("结果未返回", List.of(fourthCall)),
+            LlmMessage.assistant("最新轮次", List.of()));
+        LlmRequest request = new LlmRequest(messages, List.of(), ThinkingMode.FAST);
+
+        LlmRequest collapsed = processor.collapse(request, 1, java.util.Set.of("call-1", "call-3", "call-4"));
+
+        assertThat(collapsed).isSameAs(request);
+    }
+
+    /** 创建已经一级压缩的工具结果，明确二级压缩的前置条件。 */
+    private ToolResult compactedResult(String toolCallId, String toolName) {
+        return new ToolResult(toolCallId, toolName, "{\"resultMode\":\"REFERENCE_ONLY\"}");
     }
 
     @Test

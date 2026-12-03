@@ -9,6 +9,7 @@ import com.aiagent.agent.conversation.enums.MessageRole;
 import com.aiagent.agent.conversation.model.ConversationSummaryResult;
 import com.aiagent.agent.llm.Llm;
 import com.aiagent.agent.llm.model.LlmMessage;
+import com.aiagent.agent.llm.model.ModelCallScope;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -188,7 +189,7 @@ public class ConversationSummaryService {
             .append(message.getContent()).append('\n'));
         List<LlmMessage> prompt = List.of(LlmMessage.system(SUMMARY_SYSTEM_PROMPT),
             LlmMessage.user(content.toString()));
-        return llm.generateSummaryReactive(prompt);
+        return llm.generateSummaryReactive(prompt, ModelCallScope.summaryConversation(chunk.get(0).getConversationId()));
     }
 
     /** 用已有摘要和新增原文请求模型，避免在业务服务中出现 block。 */
@@ -202,7 +203,7 @@ public class ConversationSummaryService {
             .append(message.getContent()).append('\n'));
         List<LlmMessage> prompt = List.of(LlmMessage.system(SUMMARY_SYSTEM_PROMPT),
             LlmMessage.user(content.toString()));
-        return llm.generateSummary(prompt);
+        return llm.generateSummary(prompt, ModelCallScope.summaryConversation(chunk.get(0).getConversationId()));
     }
 
     /** 按保守 Token 估算切分消息，避免单个摘要请求不断增长。 */

@@ -25,13 +25,25 @@ final class OpenAiChatModelResource implements AutoCloseable {
     /** 根据统一配置创建客户端，并把供应商流式协议归一化接入真实 HTTP 链路。 */
     OpenAiChatModelResource(LlmProperties properties,
         OpenAiToolCallStreamInterceptor streamInterceptor) {
-        validate(properties);
+        this(properties, properties == null ? null : properties.getModel(),
+            properties != null && properties.isThinkingEnabled(), streamInterceptor);
+    }
+
+    /**
+     * 使用共享连接创建指定模型资源。
+     *
+     * <p>执行步骤：1、复用主模型供应商连接；2、独立选择模型；
+     * 3、按任务类型决定是否开启思考。</p>
+     */
+    OpenAiChatModelResource(LlmProperties properties, String model, boolean thinkingEnabled,
+        OpenAiToolCallStreamInterceptor streamInterceptor) {
+        validate(properties, model);
         this.openAiClient = new OpenAIClientImpl(createClientOptions(properties, streamInterceptor));
         this.openAiClientAsync = new OpenAIClientAsyncImpl(createClientOptions(properties, streamInterceptor));
         this.chatModel = OpenAiChatModel.builder()
             .openAiClient(openAiClient)
             .openAiClientAsync(openAiClientAsync)
-            .options(createChatOptions(properties))
+            .options(createChatOptions(properties, model, thinkingEnabled))
             .build();
     }
 
@@ -48,12 +60,12 @@ final class OpenAiChatModelResource implements AutoCloseable {
     }
 
     /** 校验当前选中提供方所需的通用连接参数。 */
-    private void validate(LlmProperties properties) {
+    private void validate(LlmProperties properties, String model) {
         if (properties == null || isBlank(properties.getApiKey())) {
             throw AgentException.dependencyUnavailable(
                 "模型 API Key 未配置，请检查配置中心或环境变量");
         }
-        if (isBlank(properties.getBaseUrl()) || isBlank(properties.getModel())) {
+        if (isBlank(properties.getBaseUrl()) || isBlank(model)) {
             throw AgentException.dependencyUnavailable("模型地址或模型名称未配置");
         }
     }
@@ -71,11 +83,11 @@ final class OpenAiChatModelResource implements AutoCloseable {
     }
 
     /** 按提供方生成思考模式参数，避免把 Qwen 参数直接套用到 DeepSeek。 */
-    private OpenAiChatOptions createChatOptions(LlmProperties properties) {
+    private OpenAiChatOptions createChatOptions(LlmProperties properties, String model, boolean thinkingEnabled) {
         Map<String, Object> thinkingOptions = "deepseek".equals(properties.getProvider())
-            ? Map.of("thinking", Map.of("type", properties.isThinkingEnabled() ? "enabled" : "disabled"))
-            : Map.of("enable_thinking", properties.isThinkingEnabled());
-        return OpenAiChatOptions.builder().model(properties.getModel()).extraBody(thinkingOptions).build();
+            ? Map.of("thinking", Map.of("type", thinkingEnabled ? "enabled" : "disabled"))
+            : Map.of("enable_thinking", thinkingEnabled);
+        return OpenAiChatOptions.builder().model(model).extraBody(thinkingOptions).build();
     }
 
     /** 统一处理空值和空白值，避免客户端构造阶段出现供应商无关的异常。 */

@@ -65,6 +65,19 @@ public class ConversationController {
             currentUserService.getCurrentUser(tenantId, userId), status, page, size);
     }
 
+    /**
+     * 1、验证会话所有权；2、返回当前会话的活动任务和问题状态；
+     * 3、供切换会话恢复任务。
+     */
+    @GetMapping("/{conversationId}")
+    public ConversationResponse getConversation(
+        @RequestHeader(name = "X-Tenant-Id", required = false) String tenantId,
+        @RequestHeader(name = "X-User-Id", required = false) String userId,
+        @PathVariable String conversationId) {
+        return conversationQueryService.getConversation(
+            currentUserService.getCurrentUser(tenantId, userId), conversationId);
+    }
+
     /** 1、验证会话所有权；2、按消息 ID 增量读取历史。 */
     @GetMapping("/{conversationId}/messages")
     public List<MessageResponse> listMessages(

@@ -1,5 +1,7 @@
 package com.aiagent.mcp.client;
 
+import com.aiagent.mcp.code.CodeReadService;
+import com.aiagent.mcp.code.model.CodeVersionInfo;
 import com.aiagent.mcp.config.properties.AppProperties.DevopsClientProperties;
 import com.aiagent.mcp.tool.request.QueryLogToolRequest;
 import com.aiagent.mcp.tool.request.QueryMoniHttpToolRequest;
@@ -49,12 +51,14 @@ public class DevopsMcpClient {
     private final DevopsClientProperties properties;
     private final ObjectMapper objectMapper;
     private final DevopsMockDataService mockDataService;
+    private final CodeReadService codeReadService;
 
     public DevopsMcpClient(DevopsClientProperties properties, ObjectMapper objectMapper,
-        DevopsMockDataService mockDataService) {
+        DevopsMockDataService mockDataService, CodeReadService codeReadService) {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.mockDataService = mockDataService;
+        this.codeReadService = codeReadService;
         this.cloudClient = buildClient(properties.getCloudBaseUrl(), properties.getRequestTimeout());
         this.uatCloudClient = buildClient(properties.getUatCloudBaseUrl(), properties.getRequestTimeout());
         this.overlordClient = buildClient(properties.getOverlordBaseUrl(), properties.getRequestTimeout());
@@ -221,21 +225,48 @@ public class DevopsMcpClient {
 
     /** 查询发布记录；发布平台地址未配置时明确失败，避免用伪造数据掩盖缺少依赖。 */
     public JsonNode queryReleaseHistory(QueryServiceReleaseHistoryToolRequest request) {
+        JsonNode response;
         if (properties.isMockEnabled()) {
-            return mockDataService.queryReleaseHistory(request.getAppId(), request.getEnv(), request.getColor(),
+            response = mockDataService.queryReleaseHistory(request.getAppId(), request.getEnv(), request.getColor(),
                 request.getFromTime(), request.getToTime());
-        }
-        if (releaseHistoryClient == null) {
+        } else if (releaseHistoryClient == null) {
             throw new IllegalStateException(
                 "发布记录查询接口未配置，请设置 app.devops-client.release-history-url");
+        } else {
+            Map<String, String> query = new LinkedHashMap<>();
+            query.put("app_id", request.getAppId());
+            query.put("env", request.getEnv());
+            query.put("color", request.getColor());
+            query.put("from_time", request.getFromTime());
+            query.put("to_time", request.getToTime());
+            response = getJson(releaseHistoryClient, "", query, properties.getCloudCookie());
         }
-        Map<String, String> query = new LinkedHashMap<>();
-        query.put("app_id", request.getAppId());
-        query.put("env", request.getEnv());
-        query.put("color", request.getColor());
-        query.put("from_time", request.getFromTime());
-        query.put("to_time", request.getToTime());
-        return getJson(releaseHistoryClient, "", query, properties.getCloudCookie());
+        return enrichCodeVersions(response, request.getAppId());
+    }
+
+    /** 为发布记录补齐镜像构建对应的仓库、分支和 commitId，模型无需自行拼接平台信息。 */
+    private JsonNode enrichCodeVersions(JsonNode response, String appId) {
+        if (!(response instanceof ObjectNode responseObject)
+            || !response.at("/data/deployments").isArray()) {
+            return response;
+        }
+        ObjectNode enriched = responseObject.deepCopy();
+        for (JsonNode deployment : enriched.at("/data/deployments")) {
+            if (!(deployment instanceof ObjectNode deploymentObject)) {
+                continue;
+            }
+            String imageVersion = deployment.path("version").asText("");
+            codeReadService.findVersion(appId, imageVersion)
+                .ifPresent(version -> appendCodeVersion(deploymentObject, version));
+        }
+        return enriched;
+    }
+
+    private void appendCodeVersion(ObjectNode deployment, CodeVersionInfo version) {
+        deployment.put("imageVersion", version.getImageVersion());
+        deployment.put("repositoryId", version.getRepositoryId());
+        deployment.put("branch", version.getBranch());
+        deployment.put("commitId", version.getCommitId());
     }
 
     /** 查询 Paladin 配置发布信息，Cookie 由调用方按需提供，不在服务端硬编码账号。 */
@@ -398,11 +429,16 @@ public class DevopsMcpClient {
         return data.isArray() ? (ArrayNode) data : objectMapper.createArrayNode();
     }
 
+    /** 创建平台客户端，在发送前统一绑定当前 MCP 用户，避免共享客户端保存请求级身份。 */
     private RestClient buildClient(String baseUrl, Duration timeout) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(timeout);
         requestFactory.setReadTimeout(timeout);
-        return RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
+        return RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory)
+            .requestInterceptor((request, body, execution) -> {
+                McpUserContext.applyHeaders(request.getHeaders());
+                return execution.execute(request, body);
+            }).build();
     }
 
     private JsonNode postJson(RestClient client, String path, Object body, String cookie) {

@@ -24,7 +24,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -66,25 +65,6 @@ public class AgentTaskQueryService {
                 throw AgentException.notFound("任务不存在");
             }
             return task;
-        });
-    }
-
-    /** 1、确认会话属于当前用户；2、按重复请求标识查询已有任务。 */
-    public Mono<Optional<AgentTaskEntity>> findExistingTaskReactive(UserRequestContext userContext,
-        String conversationId, String idempotencyKey) {
-        return databaseOperationExecutor.executeReactive(() -> {
-            ensureConversationOwner(userContext, conversationId);
-            return Optional.ofNullable(conversationMapper.findTaskByIdempotency(
-                conversationId, idempotencyKey));
-        });
-    }
-
-    /** 按幂等键查询任务，保证同一请求不会重复创建任务。 */
-    public Optional<AgentTaskEntity> findExistingTask(UserRequestContext userContext,
-        String conversationId, String idempotencyKey) {
-        return databaseOperationExecutor.execute(() -> {
-            ensureConversationOwner(userContext, conversationId);
-            return Optional.ofNullable(conversationMapper.findTaskByIdempotency(conversationId, idempotencyKey));
         });
     }
 
@@ -381,7 +361,7 @@ public class AgentTaskQueryService {
         String status = ToolDisplayResolver.status(tool.getStatus());
         return ToolExecutionResponse.builder().toolCallId(tool.getToolCallId()).toolName(null)
             .displayName(ToolDisplayResolver.displayName(tool.getToolName())).status(status)
-            .summary(ToolDisplayResolver.summary(tool.getStatus(), evidenceCount))
+            .summary(ToolDisplayResolver.summary(tool.getStatus(), evidenceCount, tool.getErrorType()))
             .durationMillis(tool.getDurationMs()).evidenceCount(evidenceCount)
             .success("SUCCEEDED".equals(tool.getStatus())).build();
     }

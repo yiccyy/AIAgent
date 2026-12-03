@@ -1,0 +1,16 @@
+{
+  "agent-full-results": {
+    "xmlFiles": 78,
+    "tests": 402,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "lib-full-results": {
+    "xmlFiles": 1,
+    "tests": 3,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  }
+}

@@ -33,6 +33,8 @@ import java.time.format.DateTimeFormatter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.aiagent.agent.conversation.cache.ProblemContextData;
 import reactor.core.publisher.Mono;
 
 /**
@@ -57,9 +59,42 @@ public class AgentExecutionContextBuilder {
     private final ToolSummaryCodec toolSummaryCodec;
     private final Clock clock;
 
+    private ProblemContextService problemContextService;
+    private com.aiagent.agent.observability.management.RuntimeObservationRecorder observationRecorder;
+
+    /** 装配可关闭的阶段采集，不保存构建出的消息正文。 */
+    @Autowired(required = false)
+    public void setObservationRecorder(
+        com.aiagent.agent.observability.management.RuntimeObservationRecorder recorder) {
+        this.observationRecorder = recorder;
+    }
+
+    /** 问题排查使用完整压缩历史，知识答疑继续使用原有会话摘要。 */
+    @Autowired
+    public void setProblemContextService(ProblemContextService service) {
+        this.problemContextService = service;
+    }
+
     /** 为模型请求构建可信且不超限的上下文，优先复用缓存并在必要时回源和摘要。 */
     public Mono<AgentExecutionContext> buildContextReactive(UserRequestContext userContext,
         TaskStartResult taskStartResult) {
+        return Mono.defer(() -> {
+            var stage = startPreparation(taskStartResult);
+            // defer同时覆盖构建数据源时的同步异常，避免阶段永久停留RUNNING。
+            return Mono.defer(() -> buildContextSourceReactive(userContext, taskStartResult))
+                .doOnSuccess(ignored -> recordPreparation(stage, "SUCCEEDED", null))
+                .doOnError(error -> recordPreparation(stage, failureStatus(error), preparationError(error)))
+                .doOnCancel(() -> recordPreparation(stage, "CANCELLED", "CANCELLED"));
+        });
+    }
+
+    /** 响应式入口沿用同样的数据来源选择，不为采集重复读取历史或调用摘要。 */
+    private Mono<AgentExecutionContext> buildContextSourceReactive(UserRequestContext userContext,
+        TaskStartResult taskStartResult) {
+        if (usesProblemHistory(taskStartResult)) {
+            return problemContextService.loadReactive(userContext, taskStartResult.task())
+                .map(data -> createProblemContext(userContext, taskStartResult, data));
+        }
         String conversationId = taskStartResult.task().getConversationId();
         // 起点：读取 Redis 会话缓存；换源：缓存可用继续使用，否则从 MySQL 重新读取。
         Mono<ConversationCacheData> cacheData = conversationCacheService
@@ -75,6 +110,24 @@ public class AgentExecutionContextBuilder {
      */
     public AgentExecutionContext buildContext(UserRequestContext userContext,
         TaskStartResult taskStartResult) {
+        var stage = startPreparation(taskStartResult);
+        try {
+            AgentExecutionContext result = buildContextInternal(userContext, taskStartResult);
+            recordPreparation(stage, "SUCCEEDED", null);
+            return result;
+        } catch (RuntimeException exception) {
+            recordPreparation(stage, failureStatus(exception), preparationError(exception));
+            throw exception;
+        }
+    }
+
+    /** 1、恢复问题历史或缓存；2、必要时读取数据库；3、返回可信上下文。 */
+    private AgentExecutionContext buildContextInternal(UserRequestContext userContext,
+        TaskStartResult taskStartResult) {
+        if (usesProblemHistory(taskStartResult)) {
+            return createProblemContext(userContext, taskStartResult,
+                problemContextService.load(userContext, taskStartResult.task()));
+        }
         ConversationCacheData cacheData = conversationCacheService.loadRecentMessages(userContext,
             taskStartResult.task().getConversationId());
         if (resolveMode(taskStartResult) == ConversationMode.KNOWLEDGE && canUseCachedConversation(cacheData)) {
@@ -86,6 +139,56 @@ public class AgentExecutionContextBuilder {
             }
         }
         return buildContextFromDatabase(userContext, taskStartResult);
+    }
+
+    /** 阶段进入时保存稳定节点，使进行中的准备过程也能被观测。 */
+    private com.aiagent.agent.observability.management.ObservedStage startPreparation(TaskStartResult task) {
+        return observationRecorder == null ? null
+            : observationRecorder.startStage(task.task().getId(), "CONTEXT_PREPARE", null);
+    }
+
+    /** 准备的完成、失败与取消更新同一节点，不重新创建结束记录。 */
+    private void recordPreparation(com.aiagent.agent.observability.management.ObservedStage stage,
+        String status, String errorClass) {
+        if (observationRecorder != null) {
+            observationRecorder.finishStage(stage, status, errorClass);
+        }
+    }
+
+    /** 取消属于独立终态，不能混入普通依赖失败。 */
+    private String failureStatus(Throwable error) {
+        return error instanceof java.util.concurrent.CancellationException ? "CANCELLED" : "FAILED";
+    }
+
+    /** 错误仅保留白名单分类，不把原始异常消息写入管理元数据。 */
+    private String preparationError(Throwable error) {
+        if (error instanceof java.util.concurrent.CancellationException) {
+            return "CANCELLED";
+        }
+        return error instanceof java.util.concurrent.TimeoutException ? "TIMEOUT" : "CONTEXT_PREPARATION_FAILED";
+    }
+
+    /** 独立测试保留旧构造方式，生产装配后问题模式统一走压缩历史入口。 */
+    private boolean usesProblemHistory(TaskStartResult task) {
+        return problemContextService != null && resolveMode(task) == ConversationMode.PROBLEM;
+    }
+
+    /** 1、恢复完整历史；2、重新注入系统提示和时间；3、当前用户事件只使用一次。 */
+    private AgentExecutionContext createProblemContext(UserRequestContext user, TaskStartResult task,
+        ProblemContextData data) {
+        List<LlmMessage> messages = new ArrayList<>();
+        messages.add(LlmMessage.system(task.task().getSystemPromptContent()));
+        messages.addAll(problemContextService.messages(data));
+        int runtimeIndex = messages.size();
+        if (runtimeIndex > 1 && messages.get(runtimeIndex - 1).role() == LlmMessage.Role.USER) {
+            runtimeIndex--;
+        }
+        messages.add(runtimeIndex, LlmMessage.system(buildRuntimeContext()));
+        AgentExecutionContext context = createExecutionContext(task, null, null, List.of());
+        context.acceptCompressedHistory(messages);
+        context.initializeToolSummary(data.getContext().getToolSummary());
+        context.initializeHistory(user, data.getContext().getVersion(), data.getLastSequence());
+        return context;
     }
 
     /** 从 MySQL 读取完整历史，必要时生成摘要，再构建最终 messages。 */
@@ -437,6 +540,7 @@ public class AgentExecutionContextBuilder {
         message.setToolCallId(event.getToolCallId());
         message.setToolName(event.getToolName());
         message.setToolArgumentsJson(event.getToolArgumentsJson());
+        message.setSnapshotKey(event.getSnapshotKey());
         return message;
     }
 
@@ -456,6 +560,7 @@ public class AgentExecutionContextBuilder {
         entity.setToolCallId(message.toolCallId());
         entity.setToolName(message.toolName());
         entity.setToolArgumentsJson(message.toolArgumentsJson());
+        entity.setSnapshotKey(message.snapshotKey());
         return entity;
     }
 
@@ -468,7 +573,7 @@ public class AgentExecutionContextBuilder {
         }
         if ("TOOL_RESULT".equals(message.getEventType())) {
             return LlmMessage.tool(List.of(new ToolResult(message.getToolCallId(), message.getToolName(),
-                message.getContent())));
+                message.getContent(), message.getSnapshotKey())));
         }
         if (MessageRole.USER.name().equals(message.getRole())) {
             return LlmMessage.user(message.getContent());

@@ -1,0 +1,81 @@
+{
+  "task": {
+    "id": "e409f1c4-1926-42c1-b1b2-7df16f8f4da7",
+    "status": "COMPLETED",
+    "outcome": null,
+    "mode": "KNOWLEDGE",
+    "currentStage": null,
+    "modelRequestCount": 1,
+    "promptHash": "bd56523b3e5220c3d537c27d6cfd84d2aa7ee71fa51a5b3543c7ac7604ebf906",
+    "errorClass": null,
+    "startedAt": "2026-11-23T07:09:20.171919Z",
+    "completedAt": "2026-11-23T07:09:30.171919Z",
+    "durationMs": 10000.0,
+    "firstAnswerMs": null,
+    "firstAnswerAt": null,
+    "totalTokens": null,
+    "unknownUsageCount": 0,
+    "toolCallCount": 6
+  },
+  "asOf": "2026-11-23T07:32:01.549355Z",
+  "toolSummary": {
+    "callCount": 6,
+    "succeededCount": 1,
+    "nonSuccessCount": 5,
+    "executionSuccessRate": {
+      "value": 0.25,
+      "unit": "ratio",
+      "state": "PARTIAL",
+      "sampleCount": 4,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.553124Z",
+      "numerator": 1,
+      "denominator": 4,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    }
+  },
+  "compression": {
+    "state": "NOT_COLLECTED",
+    "triggerCount": null,
+    "completedCount": 0,
+    "activeCount": 0,
+    "totalDurationMs": null,
+    "durationRatio": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NOT_COLLECTED",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.559317Z",
+      "numerator": null,
+      "denominator": 10000.0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "missingCount": 1,
+    "firstNodeId": null
+  },
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.549355Z",
+      "watermark": null
+    },
+    {
+      "source": "TOOL_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.549355Z",
+      "watermark": null
+    },
+    {
+      "source": "STAGE_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.549355Z",
+      "watermark": null
+    }
+  ]
+}

@@ -1,6 +1,5 @@
 package com.aiagent.agent.task.service;
 
-import com.aiagent.agent.common.user.UserRequestContext;
 import com.aiagent.agent.config.properties.AppProperties.AgentTaskProperties;
 import com.aiagent.agent.config.task.TaskHeartbeatScheduler;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -11,13 +10,12 @@ import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-/** 独立刷新任务租约，避免模型流等待期间无法更新心跳。 */
+/** 独立刷新数据库执行租约，避免模型流等待期间无法更新心跳。 */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class TaskHeartbeatService {
 
-    private final ConversationTaskLockService conversationTaskLockService;
     private final AgentTaskPersistenceService taskPersistenceService;
     private final TaskHeartbeatScheduler heartbeatScheduler;
     private final AgentTaskProperties taskProperties;
@@ -25,19 +23,17 @@ public class TaskHeartbeatService {
     /**
      * 启动一个任务的独立心跳流。
      *
-     * <p>执行步骤：1、按固定间隔刷新 Redis 会话锁；2、刷新数据库执行租约；
-     * 3、任一租约确认失效后标记本地句柄，交给主循环停止。</p>
+     * <p>执行步骤：1、按固定间隔刷新数据库执行租约；
+     * 2、确认失去执行权后标记本地句柄，交给主循环停止。</p>
      *
-     * <p>为什么异常不立即判定失联：一次数据库或 Redis 短暂异常不等于执行权已丢失；
+     * <p>为什么异常不立即判定失联：一次数据库短暂异常不等于执行权已丢失；
      * 保留刷新流可以让下一次刷新恢复，同时由扫描器以数据库截止时间做最终裁决。</p>
      */
-    public TaskHeartbeatHandle start(UserRequestContext userContext, String taskId, String conversationId,
-        String lockToken, String executorId, long executionVersion) {
+    public TaskHeartbeatHandle start(String taskId, String executorId, long executionVersion) {
         AtomicBoolean leaseLost = new AtomicBoolean();
         Disposable subscription = Flux.interval(taskProperties.getHeartbeatInterval(),
                 taskProperties.getHeartbeatInterval(), heartbeatScheduler.scheduler())
-            .concatMap(ignored -> refreshLease(userContext, taskId, conversationId, lockToken,
-                executorId, executionVersion))
+            .concatMap(ignored -> refreshLease(taskId, executorId, executionVersion))
             .takeUntil(alive -> !alive)
             .doOnNext(alive -> {
                 if (!alive) {
@@ -50,17 +46,10 @@ public class TaskHeartbeatService {
         return new TaskHeartbeatHandle(subscription, leaseLost);
     }
 
-    /** 在专用心跳线程中顺序刷新 Redis 和数据库两类租约。 */
-    private Mono<Boolean> refreshLease(UserRequestContext userContext, String taskId, String conversationId,
-        String lockToken, String executorId, long executionVersion) {
+    /** 在专用心跳线程中刷新数据库执行租约。 */
+    private Mono<Boolean> refreshLease(String taskId, String executorId, long executionVersion) {
         return Mono.fromCallable(() -> {
             long startedNanos = System.nanoTime();
-            boolean lockAlive = conversationTaskLockService.refreshTaskLock(userContext, conversationId, lockToken);
-            if (!lockAlive) {
-                log.warn("任务心跳刷新失败，taskId={}，reason=REDIS_LOCK_LOST，elapsedMs={}", taskId,
-                    elapsedMillis(startedNanos));
-                return false;
-            }
             boolean executionAlive = taskPersistenceService.refreshTaskExecution(taskId, executorId, executionVersion);
             if (!executionAlive) {
                 log.warn("任务心跳刷新失败，taskId={}，reason=DATABASE_EXECUTION_LOST，elapsedMs={}", taskId,

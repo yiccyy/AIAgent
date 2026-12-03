@@ -10,6 +10,8 @@ public enum ToolErrorType {
     TIMEOUT,
     RATE_LIMITED,
     PERMISSION_DENIED,
+    /** 权限依赖暂不可用，本次工具尚未执行，不能解释成用户没有授权。 */
+    PERMISSION_CHECK_UNAVAILABLE,
     TEMPORARY_UNAVAILABLE,
     TRANSPORT_UNCERTAIN,
     TOOL_EXECUTION_ERROR,

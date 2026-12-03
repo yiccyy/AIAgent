@@ -1,0 +1,54 @@
+{
+  "timelinePagination": {
+    "count": 16,
+    "unique": 16,
+    "expected": 16,
+    "focus": "task:end"
+  },
+  "badSize": {
+    "status": 400,
+    "body": {
+      "at": "2026-11-19T06:53:21.588087Z",
+      "requestId": "0b603e14-ee5d-49b7-90a8-37b4aabc4d3c",
+      "message": "时间线每页最多一百项",
+      "code": "OBS_INVALID_REQUEST"
+    }
+  },
+  "badSource": {
+    "status": 400,
+    "body": {
+      "at": "2026-11-19T06:53:21.614840Z",
+      "requestId": "45acf2bd-8a68-4c8d-a444-504e35bbe5b0",
+      "message": "不支持的调用来源或时间口径",
+      "code": "OBS_INVALID_REQUEST"
+    }
+  },
+  "badStatus": {
+    "status": 400,
+    "body": {
+      "at": "2026-11-19T06:53:21.642379Z",
+      "requestId": "b91732d0-286f-455d-902f-75f16bc8cb40",
+      "message": "调用状态或工具筛选不合法",
+      "code": "OBS_INVALID_REQUEST"
+    }
+  },
+  "changedCursor": {
+    "status": 400,
+    "body": {
+      "at": "2026-11-19T06:53:21.678841Z",
+      "requestId": "8cc01bd7-aea0-4268-b60c-9bcad6f3632e",
+      "message": "筛选条件已变化，请从第一页重新查询",
+      "code": "OBS_INVALID_REQUEST"
+    }
+  },
+  "missingTask": {
+    "status": 404,
+    "body": {
+      "at": "2026-11-19T06:53:21.709030Z",
+      "requestId": "b74d6fa9-8867-44d9-a5b5-cc4d4cdb5ef3",
+      "message": "记录不存在或无权访问",
+      "code": "OBS_NOT_FOUND"
+    }
+  },
+  "noSession": 401
+}

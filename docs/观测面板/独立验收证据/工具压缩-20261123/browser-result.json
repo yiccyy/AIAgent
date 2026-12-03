@@ -1,0 +1,80 @@
+{
+  "checks": [
+    {
+      "name": "首页四张任务主卡",
+      "count": 4
+    },
+    {
+      "name": "首页工具成功率",
+      "text": "25.0%\n1 / 4\n数据有缺口\n缺失 0 · 含结果未知终态"
+    },
+    {
+      "name": "成功率下钻URL",
+      "url": "http://127.0.0.1:5173/management/observability/tasks?from=2026-11-23T06%3A09%3A20.171919Z&to=2026-11-23T07%3A14%3A20.707394Z&mode=ALL&source=TOOL&timeField=COMPLETED_AT&executionOnly=true",
+      "taskCount": 1
+    },
+    {
+      "name": "下钻详情",
+      "url": "http://127.0.0.1:5173/management/observability/tasks/e409f1c4-1926-42c1-b1b2-7df16f8f4da7?from=2026-11-23T06%3A09%3A20.171919Z&to=2026-11-23T07%3A14%3A20.707394Z&mode=ALL&source=TOOL&timeField=COMPLETED_AT&executionOnly=true&focusId=tool%3Acontrolled-3",
+      "text": "工具调用\n调用 6 次\n成功 1 次\n非成功终态 5 次\n实际执行成功率 \n25.0%\n1 / 4\n数据有缺口\n缺失 0 · 含结果未知终态\n等待与运行中不计入非成功终态\n上下文压缩\n未采集\n同步压缩等待已包含在完整任务耗时中"
+    },
+    {
+      "name": "返回保留执行筛选",
+      "url": "http://127.0.0.1:5173/management/observability/tasks?from=2026-11-23T06%3A09%3A20.171919Z&to=2026-11-23T07%3A14%3A20.707394Z&mode=ALL&source=TOOL&timeField=COMPLETED_AT&executionOnly=true"
+    },
+    {
+      "name": "complete",
+      "text": "工具调用\n调用 0 次\n成功 0 次\n非成功终态 0 次\n实际执行成功率 \n无执行样本\n0 / 0\n缺失 0 · 含结果未知终态\n等待与运行中不计入非成功终态\n上下文压缩\n触发 2 次\n已完成 2 次\n累计耗时 3,000 ms\n占完整任务耗时 30.0%\n定位压缩节点\n同步压缩等待已包含在完整任务耗时中"
+    },
+    {
+      "name": "压缩定位",
+      "url": "http://127.0.0.1:5173/management/observability/tasks/70bbcd75-fa06-4bf1-9f8a-d17dc6884a22?from=2026-11-23T06%3A09%3A20.171919Z&to=2026-11-23T07%3A14%3A20.707394Z&focusId=stage%3A76ad3aaf-3abd-4cd0-b1d5-dbadb1a722f6",
+      "text": "上下文压缩\n成功\n第 1 轮模型\n当前定位\n2,000 ms\n开始：2026/11/23 15:09:21\n结束：2026/11/23 15:09:23\n查看节点详情\n节点标识\nstage:76ad3aaf-3abd-4cd0-b1d5-dbadb1a722f6\n父节点标识\nmodel:1\n工具调用标识\n—\n检索结果数\n—\n压缩前估算\n12,000\n压缩后估算\n4,000\n上下文预算\n8,000"
+    },
+    {
+      "name": "刷新与重新进入保持定位",
+      "url": "http://127.0.0.1:5173/management/observability/tasks/70bbcd75-fa06-4bf1-9f8a-d17dc6884a22?from=2026-11-23T06%3A09%3A20.171919Z&to=2026-11-23T07%3A14%3A20.707394Z&focusId=stage%3A76ad3aaf-3abd-4cd0-b1d5-dbadb1a722f6",
+      "focusCount": 1
+    },
+    {
+      "name": "notApplied",
+      "text": "工具调用\n调用 0 次\n成功 0 次\n非成功终态 0 次\n实际执行成功率 \n无执行样本\n0 / 0\n缺失 0 · 含结果未知终态\n等待与运行中不计入非成功终态\n上下文压缩\n未触发\n同步压缩等待已包含在完整任务耗时中"
+    },
+    {
+      "name": "legacy",
+      "text": "工具调用\n调用 0 次\n成功 0 次\n非成功终态 0 次\n实际执行成功率 \n无执行样本\n0 / 0\n缺失 0 · 含结果未知终态\n等待与运行中不计入非成功终态\n上下文压缩\n未采集\n同步压缩等待已包含在完整任务耗时中"
+    },
+    {
+      "name": "partial",
+      "text": "工具调用\n调用 0 次\n成功 0 次\n非成功终态 0 次\n实际执行成功率 \n无执行样本\n0 / 0\n缺失 0 · 含结果未知终态\n等待与运行中不计入非成功终态\n上下文压缩\n触发 1 次\n已完成 1 次\n已知累计 1,000 ms\n占完整任务耗时 —\n记录不完整 · 缺口 1\n定位压缩节点\n同步压缩等待已包含在完整任务耗时中"
+    },
+    {
+      "name": "running",
+      "text": "工具调用\n调用 0 次\n成功 0 次\n非成功终态 0 次\n实际执行成功率 \n无执行样本\n0 / 0\n缺失 0 · 含结果未知终态\n等待与运行中不计入非成功终态\n上下文压缩\n触发 2 次\n已完成 1 次\n进行中 · 活跃压缩 1 次\n已知累计 500 ms\n占完整任务耗时 —\n记录不完整\n任务结束且记录完整后计算占比\n定位压缩节点\n同步压缩等待已包含在完整任务耗时中"
+    },
+    {
+      "name": "invalid",
+      "text": "工具调用\n调用 0 次\n成功 0 次\n非成功终态 0 次\n实际执行成功率 \n无执行样本\n0 / 0\n缺失 0 · 含结果未知终态\n等待与运行中不计入非成功终态\n上下文压缩\n触发 1 次\n已完成 0 次\n已知累计 —\n占完整任务耗时 —\n记录不完整 · 缺口 1\n定位压缩节点\n同步压缩等待已包含在完整任务耗时中"
+    },
+    {
+      "name": "prepareFailed",
+      "text": "工具调用\n调用 0 次\n成功 0 次\n非成功终态 0 次\n实际执行成功率 \n无执行样本\n0 / 0\n缺失 0 · 含结果未知终态\n等待与运行中不计入非成功终态\n上下文压缩\n触发 1 次\n已完成 1 次\n累计耗时 1,500 ms\n占完整任务耗时 15.0%\n定位压缩节点\n同步压缩等待已包含在完整任务耗时中"
+    },
+    {
+      "name": "手机总览宽度",
+      "size": {
+        "viewport": 390,
+        "content": 390
+      }
+    },
+    {
+      "name": "手机详情与键盘定位",
+      "size": {
+        "viewport": 390,
+        "content": 390
+      },
+      "url": "http://127.0.0.1:5173/management/observability/tasks/70bbcd75-fa06-4bf1-9f8a-d17dc6884a22?from=2026-11-23T06%3A09%3A20.171919Z&to=2026-11-23T07%3A14%3A20.707394Z&focusId=stage%3A76ad3aaf-3abd-4cd0-b1d5-dbadb1a722f6"
+    }
+  ],
+  "errors": []
+}

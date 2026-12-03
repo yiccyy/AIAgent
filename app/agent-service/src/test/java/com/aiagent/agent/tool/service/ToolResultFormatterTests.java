@@ -75,6 +75,22 @@ class ToolResultFormatterTests {
     }
 
     @Test
+    void shouldKeepFullSmallResultWithoutExposingSnapshotReference() throws Exception {
+        // 1、构造带内部快照引用的小结果；2、按正常上限格式化；
+        // 3、验证完整正文不变，且不会诱导模型重复读取快照。
+        ToolExecutionResult result = ToolExecutionResult.success("call-small", "small_tool",
+            ToolResultStatus.SUCCESS, ToolResultDescriptionConstants.SUCCESS,
+            objectMapper.createObjectNode().put("content", "small-result"), 1)
+            .withSnapshotKey("task-1/tool-call-small");
+
+        Map<String, Object> payload = readPayload(formatter.formatForModel(result));
+
+        assertThat(payload).doesNotContainKeys("snapshotKey", "readTool", "readInstruction", "resultMode");
+        Map<?, ?> resultPayload = (Map<?, ?>) payload.get("result");
+        assertThat(resultPayload.get("content")).isEqualTo("small-result");
+    }
+
+    @Test
     void shouldShareBatchBudgetAcrossToolResults() throws Exception {
         // 1、限制本轮工具结果合计预算；2、构造四个结果；
         // 3、确认每个结果都按批次预算预览。

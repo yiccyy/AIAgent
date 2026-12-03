@@ -56,6 +56,12 @@ public class ConversationQueryService {
             .stream().map(ConversationResponse::from).toList());
     }
 
+    /** 1、按会话 ID 校验当前用户归属；2、读取权威活动任务；3、转换为会话详情响应。 */
+    public ConversationResponse getConversation(UserRequestContext userContext, String conversationId) {
+        return databaseOperationExecutor.execute(() -> ConversationResponse.from(
+            getOwnedConversationFromDatabase(userContext, conversationId)));
+    }
+
     /** 1、接受 active、archived、deleted 三种视图；2、拒绝未知筛选值。 */
     private String parseStatusFilter(String statusFilter) {
         String normalized = statusFilter == null ? "active" : statusFilter.trim().toLowerCase();

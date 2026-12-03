@@ -40,9 +40,16 @@ public class AgentControlToolProvider {
 
     /** 返回证据闭环需要的内部工具，供模型选择；外部 MCP 工具不能覆盖这些名称。 */
     public List<ToolDefinition> getTools() {
-        return List.of(definition(RECORD_POSSIBLE_REASON, "记录一个待验证的可能原因", possibleReasonSchema()),
-            definition(UPDATE_POSSIBLE_REASON_STATUS, "用证据更新可能原因状态", updateReasonSchema()),
-            definition(RECORD_FINAL_REASON, "在证据门禁通过后记录最终原因", finalReasonSchema()),
+        return List.of(definition(RECORD_POSSIBLE_REASON,
+                "形成可验证假设后立即记录待验证原因，返回的 reasonId 用于后续证据关联",
+                possibleReasonSchema()),
+            definition(UPDATE_POSSIBLE_REASON_STATUS,
+                "使用真实 evidenceIds 更新已有 reasonId；relation 必须填写 SUPPORT、EXCLUDE 或 UNCLEAR，"
+                    + "relationReason 必须说明证据关系；最终原因提交前至少完成一次 SUPPORT 关联",
+                updateReasonSchema()),
+            definition(RECORD_FINAL_REASON,
+                "仅在 reasonId 已通过 SUPPORT 证据更新后提交最终原因，禁止编造 mainReasonId 或 evidenceIds",
+                finalReasonSchema()),
             definition(SUBMIT_TASK_OUTCOME, "结束当前任务但不提交最终原因", taskOutcomeSchema()));
     }
 

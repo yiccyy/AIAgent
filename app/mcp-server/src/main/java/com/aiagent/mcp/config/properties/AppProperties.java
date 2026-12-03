@@ -36,6 +36,14 @@ public class AppProperties {
     @Valid
     private DevopsClientProperties devopsClient = new DevopsClientProperties();
 
+    /** MCP 调用沙箱服务的客户端配置。 */
+    @Valid
+    private SandboxClientProperties sandboxClient = new SandboxClientProperties();
+
+    /** 代码读取工具的资源、输入和输出边界。 */
+    @Valid
+    private CodeReadProperties codeRead = new CodeReadProperties();
+
     /** MCP 工具发布策略配置。 */
     @Getter
     @Setter
@@ -112,6 +120,107 @@ public class AppProperties {
         public boolean isRequestTimeoutValid() {
             return requestTimeout != null && requestTimeout.compareTo(Duration.ofMillis(100)) >= 0
                 && requestTimeout.compareTo(Duration.ofMinutes(2)) <= 0;
+        }
+    }
+
+    /** 沙箱服务客户端和隔离线程池配置，修改后需要重启 MCP 服务生效。 */
+    @Getter
+    @Setter
+    public static class SandboxClientProperties {
+
+        @NotBlank
+        private String baseUrl = "http://localhost:8300";
+
+        @NotBlank
+        private String tenantId = "aiagent";
+
+        @NotBlank
+        private String authToken;
+
+        @NotNull
+        private Duration requestTimeout = Duration.ofSeconds(40);
+
+        @NotNull
+        private Duration pollInterval = Duration.ofMillis(200);
+
+        @jakarta.validation.constraints.Min(1)
+        @jakarta.validation.constraints.Max(64)
+        private int workerCount = 4;
+
+        @jakarta.validation.constraints.Min(0)
+        @jakarta.validation.constraints.Max(1000)
+        private int queueCapacity = 8;
+
+        @NotNull
+        private Duration maxQueueWait = Duration.ofMillis(200);
+
+        @NotNull
+        private Duration shutdownTimeout = Duration.ofSeconds(30);
+
+        /** 1、保证轮询间隔为正；2、保证总等待时间足以覆盖一次轮询。 */
+        @AssertTrue(message = "沙箱服务轮询间隔和请求超时配置不合法")
+        public boolean isTimingConfigurationValid() {
+            return pollInterval != null && requestTimeout != null && !pollInterval.isZero()
+                && !pollInterval.isNegative() && requestTimeout.compareTo(pollInterval) > 0
+                && maxQueueWait != null && !maxQueueWait.isNegative() && !maxQueueWait.isZero()
+                && shutdownTimeout != null && !shutdownTimeout.isNegative() && !shutdownTimeout.isZero();
+        }
+    }
+
+    /** 代码搜索和文件读取配置；线程池等基础设施参数修改后需要重启服务。 */
+    @Getter
+    @Setter
+    public static class CodeReadProperties {
+
+        /** 本地和评测使用现有 MCP Mock；关闭后必须提供真实代码仓库适配器。 */
+        private boolean mockEnabled = true;
+
+        @jakarta.validation.constraints.Min(1)
+        @jakarta.validation.constraints.Max(64)
+        private int workerCount = 2;
+
+        @jakarta.validation.constraints.Min(0)
+        @jakarta.validation.constraints.Max(1000)
+        private int queueCapacity = 8;
+
+        @NotNull
+        private Duration maxQueueWait = Duration.ofMillis(200);
+
+        @NotNull
+        private Duration operationTimeout = Duration.ofSeconds(5);
+
+        @NotNull
+        private Duration shutdownTimeout = Duration.ofSeconds(30);
+
+        @jakarta.validation.constraints.Min(1)
+        @jakarta.validation.constraints.Max(100)
+        private int maximumSearchResults = 50;
+
+        @jakarta.validation.constraints.Min(1)
+        @jakarta.validation.constraints.Max(2000)
+        private int maximumQueryLength = 500;
+
+        @jakarta.validation.constraints.Min(1)
+        @jakarta.validation.constraints.Max(2000)
+        private int maximumPathLength = 500;
+
+        @jakarta.validation.constraints.Min(1)
+        @jakarta.validation.constraints.Max(1000)
+        private int maximumReadLines = 200;
+
+        @jakarta.validation.constraints.Min(1024)
+        @jakarta.validation.constraints.Max(1024 * 1024)
+        private int maximumOutputBytes = 64 * 1024;
+
+        /** 校验线程等待和工具执行都有明确正数上限，避免代码平台故障耗尽 MCP 工作线程。 */
+        @AssertTrue(message = "代码读取线程池和超时配置不合法")
+        public boolean isExecutionConfigurationValid() {
+            return positive(maxQueueWait) && positive(operationTimeout) && positive(shutdownTimeout)
+                && operationTimeout.compareTo(maxQueueWait) > 0;
+        }
+
+        private boolean positive(Duration value) {
+            return value != null && !value.isZero() && !value.isNegative();
         }
     }
 }

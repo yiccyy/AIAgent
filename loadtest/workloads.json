@@ -1,0 +1,21 @@
+{
+  "version": "loadtest-v1",
+  "production_reference": {"agent_instances": 1, "cpu_cores_per_agent": 8, "memory_gib_per_agent": 16},
+  "mix_note": "初始实验配比，尚无生产流量分布；执行时按组报告，不能称为真实用户流量。",
+  "groups": [
+    {"name": "clarification", "weight": 10, "mode": "PROBLEM", "case_ids": ["E2E-DEV-CLARIFY-PLAYBACK"]},
+    {"name": "knowledge", "weight": 20, "mode": "KNOWLEDGE", "queries": ["播放器网关会调哪些下游服务？", "card 服务主要是干什么的？", "progress-service 是做什么的？", "优惠券领取和核销有哪些接口？"]},
+    {"name": "trace", "weight": 40, "mode": "PROBLEM", "case_ids": ["E2E-DEV-GOLD-PAYWALL-TIMEOUT", "E2E-DEV-MULTI-VIP-CN", "E2E-DEV-GOLD-TRYWATCH-ABTEST"]},
+    {"name": "code", "weight": 30, "mode": "PROBLEM", "case_ids": ["E2E-DEV-CODE-BASELINE-ASSEMBLER"], "include_generated_traces": false}
+  ],
+  "closed_concurrency_steps": [1, 2, 4, 6, 8, 12, 16, 24, 32],
+  "extended_steps_require_previous_pass": [48, 64, 96, 128],
+  "open_arrival_factors_of_observed_completion_rate": [0.5, 0.7, 0.85, 1.0, 1.2],
+  "warmup_seconds": 300,
+  "steady_min_seconds": 600,
+  "near_limit_min_seconds": 1200,
+  "soak_seconds": 3600,
+  "minimum_terminal_samples_per_group_for_p95": 200,
+  "real_model_calibration_tasks": 12,
+  "real_model_budget_note": "只先做低并发校准。执行真实模型前必须在批次配置填写金额、Token 和调用次数上限；未填写不能开始真实模型升压。"
+}

@@ -1,0 +1,31 @@
+{
+  "items": [
+    {
+      "id": "e409f1c4-1926-42c1-b1b2-7df16f8f4da7",
+      "status": "COMPLETED",
+      "outcome": null,
+      "mode": "KNOWLEDGE",
+      "currentStage": null,
+      "modelRequestCount": 1,
+      "promptHash": "bd56523b3e5220c3d537c27d6cfd84d2aa7ee71fa51a5b3543c7ac7604ebf906",
+      "errorClass": null,
+      "startedAt": "2026-11-23T07:09:20.171919Z",
+      "completedAt": "2026-11-23T07:09:30.171919Z",
+      "durationMs": 10000.0,
+      "sortTime": "2026-11-23T07:09:23.671919Z",
+      "matchedNodeId": "tool:controlled-3"
+    }
+  ],
+  "nextCursor": null,
+  "snapshotAt": "2026-11-23T07:32:02.544757Z",
+  "range": {
+    "executionOnly": true,
+    "toolName": "controlled_tool",
+    "mode": "ALL",
+    "timeField": "COMPLETED_AT",
+    "sourceStatus": "",
+    "source": "TOOL",
+    "to": "2026-11-23T07:14:20.707394Z",
+    "from": "2026-11-23T06:09:20.171919Z"
+  }
+}

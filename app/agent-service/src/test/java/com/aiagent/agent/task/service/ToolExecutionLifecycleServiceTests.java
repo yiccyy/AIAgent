@@ -104,6 +104,8 @@ class ToolExecutionLifecycleServiceTests {
         assertThat(captor.getAllValues()).extracting(ToolExecutionEntity::getStatus)
             .containsOnly(ToolExecutionLifecycleStatus.PENDING.name());
         assertThat(captor.getAllValues().get(0).getRequestedSchemaHash()).isEqualTo("schema-hash");
+        assertThat(captor.getAllValues().get(0).getIdempotencyKey())
+            .isEqualTo(com.aiagent.agent.tool.service.ToolIdempotencyKeyGenerator.generate("task-1", "call-1"));
         assertThat(captor.getAllValues().get(1).getRequestedSchemaHash()).isNull();
     }
 
@@ -177,13 +179,14 @@ class ToolExecutionLifecycleServiceTests {
 
     @Test
     void shouldUseSnapshotStoreForLargeResultAndKeepStoragePathSeparateFromJsonPath() {
-        // 1、设置小结果上限和可用快照引用；2、收敛大工具结果；3、验证只写入外部地址字段。
+        // 1、设置小结果上限和可用快照引用；2、收敛大工具结果；
+        // 3、验证外部地址同时进入审计记录和模型结果。
         ToolCallProperties properties = new ToolCallProperties();
         properties.setMaxResultCharacters(1024);
         ToolResultFormatter formatter = new ToolResultFormatter(new tools.jackson.databind.ObjectMapper(), properties);
         ToolExecutionLifecycleService service = new ToolExecutionLifecycleService(
             conversationMapper, databaseOperationExecutor, transactionTemplate, formatter,
-            snapshotStore, properties);
+            snapshotStore);
         when(snapshotStore.save(any(ToolResultSnapshot.class)))
             .thenReturn(ToolResultSnapshotReference.available("object://tool-results/hash"));
         when(conversationMapper.completeToolExecution(any())).thenReturn(1);
@@ -199,6 +202,64 @@ class ToolExecutionLifecycleServiceTests {
         verify(conversationMapper).completeToolExecution(captor.capture());
         verify(snapshotStore).save(any(ToolResultSnapshot.class));
         assertThat(captor.getValue().getResultPath()).isEqualTo("object://tool-results/hash");
+        assertThat(captor.getValue().getResultSentToModel())
+            .contains("\"snapshotKey\":\"object://tool-results/hash\"");
+    }
+
+    @Test
+    void shouldSaveSmallResultSnapshotAndKeepFullModelResult() {
+        // 1、构造未超过展示上限的小结果；2、保存完整快照；
+        // 3、验证模型同时获得完整正文和快照回读入口。
+        ToolCallProperties properties = new ToolCallProperties();
+        ToolResultFormatter formatter = new ToolResultFormatter(new tools.jackson.databind.ObjectMapper(), properties);
+        ToolExecutionLifecycleService service = new ToolExecutionLifecycleService(
+            conversationMapper, databaseOperationExecutor, transactionTemplate, formatter,
+            snapshotStore);
+        when(snapshotStore.save(any(ToolResultSnapshot.class)))
+            .thenReturn(ToolResultSnapshotReference.available("object://tool-results/small"));
+        when(conversationMapper.completeToolExecution(any())).thenReturn(1);
+        AgentTaskEntity task = new AgentTaskEntity();
+        task.setId("task-1");
+        ToolExecutionResult result = ToolExecutionResult.success("call-small", "small_tool",
+            ToolResultStatus.SUCCESS, ToolResultDescriptionConstants.SUCCESS,
+            new tools.jackson.databind.ObjectMapper().createObjectNode().put("content", "small-result"), 1);
+
+        service.saveCompletedExecutionInCurrentTransaction(task, result, Instant.now());
+
+        ArgumentCaptor<ToolExecutionEntity> captor = ArgumentCaptor.forClass(ToolExecutionEntity.class);
+        verify(conversationMapper).completeToolExecution(captor.capture());
+        verify(snapshotStore).save(any(ToolResultSnapshot.class));
+        assertThat(captor.getValue().getResultPath()).isEqualTo("object://tool-results/small");
+        assertThat(captor.getValue().getResultSentToModel())
+            .contains("small-result")
+            .doesNotContain("\"snapshotKey\"")
+            .doesNotContain("\"resultMode\":\"PREVIEW\"");
+    }
+
+    @Test
+    void shouldSaveFailureSnapshotWithoutInventingResultBody() {
+        // 1、构造没有结果正文的失败终态；2、保存统一快照；
+        // 3、验证失败状态仍获得引用，同时不伪造结果内容。
+        ToolExecutionLifecycleService service = new ToolExecutionLifecycleService(
+            conversationMapper, databaseOperationExecutor, transactionTemplate,
+            new ToolResultFormatter(new tools.jackson.databind.ObjectMapper()), snapshotStore);
+        when(snapshotStore.save(any(ToolResultSnapshot.class)))
+            .thenReturn(ToolResultSnapshotReference.available("object://tool-results/failure"));
+        when(conversationMapper.completeToolExecution(any())).thenReturn(1);
+        AgentTaskEntity task = new AgentTaskEntity();
+        task.setId("task-1");
+        ToolExecutionResult result = ToolExecutionResult.error(
+            "call-failure", "failed_tool", ToolErrorType.TIMEOUT, true, 1);
+
+        service.saveCompletedExecutionInCurrentTransaction(task, result, Instant.now());
+
+        ArgumentCaptor<ToolExecutionEntity> captor = ArgumentCaptor.forClass(ToolExecutionEntity.class);
+        verify(conversationMapper).completeToolExecution(captor.capture());
+        verify(snapshotStore).save(any(ToolResultSnapshot.class));
+        assertThat(captor.getValue().getResultPath()).isEqualTo("object://tool-results/failure");
+        assertThat(captor.getValue().getResultSentToModel())
+            .contains("\"result\":null")
+            .doesNotContain("\"snapshotKey\"");
     }
 
     /** 1、创建带固定名称的工具调用；2、保留测试指定的调用标识和参数。 */

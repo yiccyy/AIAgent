@@ -1,6 +1,17 @@
 spring:
   application:
     name: mcp-server
+  datasource:
+    # 本地复用开发库；生产环境通过环境变量配置独立数据库和账号。
+    url: ${MCP_DB_URL:jdbc:mysql://localhost:13306/aiagent?serverTimezone=UTC}
+    username: ${MCP_DB_USER:aiagent}
+    password: ${MCP_DB_PASSWORD:aiagent}
+    hikari:
+      # 当前沙箱并发预算为 4，额外连接用于重复请求查询和状态写入。
+      maximum-pool-size: 6
+  sql:
+    init:
+      mode: always
   ai:
     mcp:
       server:
@@ -21,14 +32,29 @@ management:
     web:
       exposure:
         # 空项目只暴露基础探针，其他运维端点按安全策略逐项开放。
-        include: health,info
+        include: health,info,prometheus
 
 app:
+  mcp-database:
+    # 数据库连接池上限为 6，线程并发预算取 4，等待队列容纳两个短时工作波次。
+    worker-count: 4
+    queue-capacity: 8
+    max-queue-wait: 200ms
+    shutdown-timeout: 30s
+  tool-execution:
+    # Agent 首次调用的等待上限为 45 秒；租约在首次重试前到期，便于接管失联请求。
+    lease-duration: 40s
+    wait-timeout: 40s
+    poll-interval: 200ms
   tool-publication:
     # 第一阶段只暴露 stable；所有新实例完成升级后，再切换为 stable + gray。
     # 灰度工具归入 stable 后，下一轮发布再收敛回 stable，完成发布闭环。
     exposed-groups:
       - stable
+      # 沙箱工具单独分组，生产环境可通过配置中心独立关闭。
+      - sandbox
+      # 代码读取工具单独分组，后续账号权限能力在该分组前增加授权判断。
+      - source-code
   rag-client:
     # RAG 业务数据和检索逻辑归 rag-service，mcp-service 只负责工具适配。
     base-url: http://localhost:8201
@@ -49,3 +75,30 @@ app:
     cloud-cookie: ''
     moni-cookie: ''
     request-timeout: 30s
+  sandbox-client:
+    base-url: http://localhost:8300
+    tenant-id: aiagent
+    # 本地直接运行主类时使用测试令牌；生产环境必须通过同名环境变量覆盖。
+    auth-token: ${SANDBOX_SERVICE_TOKEN:local-sandbox-test-token}
+    # 大于沙箱最大执行时间，为任务创建和最终状态查询保留传输预算。
+    request-timeout: 40s
+    poll-interval: 200ms
+    # 按 MCP 实例的工具并发预算设置，队列只容纳两个短时工作波次。
+    worker-count: 4
+    queue-capacity: 8
+    max-queue-wait: 200ms
+    shutdown-timeout: 30s
+  code-read:
+    # 初期复用 MCP Mock；生产接入真实代码仓库适配器后必须关闭。
+    mock-enabled: true
+    # 本地 Mock 并发预算为 2；生产值需按仓库平台容量和 P95 耗时重新推导。
+    worker-count: 2
+    queue-capacity: 8
+    max-queue-wait: 200ms
+    operation-timeout: 5s
+    shutdown-timeout: 30s
+    maximum-search-results: 50
+    maximum-query-length: 500
+    maximum-path-length: 500
+    maximum-read-lines: 200
+    maximum-output-bytes: 65536

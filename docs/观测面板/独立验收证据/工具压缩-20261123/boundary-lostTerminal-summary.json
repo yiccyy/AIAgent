@@ -1,0 +1,81 @@
+{
+  "task": {
+    "id": "3681a5f3-32c8-421c-a303-9035782f67dc",
+    "status": "COMPLETED",
+    "outcome": null,
+    "mode": "PROBLEM",
+    "currentStage": null,
+    "modelRequestCount": 1,
+    "promptHash": "e879590de630f1b6399509a58c33bdbe30f0622d514db3882a92ba494b4435d8",
+    "errorClass": null,
+    "startedAt": "2026-11-22T10:00:00Z",
+    "completedAt": "2026-11-22T10:00:10Z",
+    "durationMs": 10000.0,
+    "firstAnswerMs": null,
+    "firstAnswerAt": null,
+    "totalTokens": null,
+    "unknownUsageCount": 0,
+    "toolCallCount": 0
+  },
+  "asOf": "2026-11-23T07:32:02.840620Z",
+  "toolSummary": {
+    "callCount": 0,
+    "succeededCount": 0,
+    "nonSuccessCount": 0,
+    "executionSuccessRate": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:02.843379Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    }
+  },
+  "compression": {
+    "state": "PARTIAL",
+    "triggerCount": 1,
+    "completedCount": 0,
+    "activeCount": 0,
+    "totalDurationMs": null,
+    "durationRatio": {
+      "value": null,
+      "unit": "ratio",
+      "state": "PARTIAL",
+      "sampleCount": 0,
+      "missingCount": 1,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:02.847422Z",
+      "numerator": null,
+      "denominator": 10000.0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "missingCount": 1,
+    "firstNodeId": "stage:0436d86f-823b-4fdf-860f-14102b413619"
+  },
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.840620Z",
+      "watermark": null
+    },
+    {
+      "source": "TOOL_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.840620Z",
+      "watermark": null
+    },
+    {
+      "source": "STAGE_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.840620Z",
+      "watermark": null
+    }
+  ]
+}

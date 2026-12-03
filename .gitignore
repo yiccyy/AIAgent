@@ -11,6 +11,8 @@ logs/
 *.log
 
 .env
+# 本机观测组件的凭据、数据备份和运行标识不进入版本管理。
+.local/
 application-local.yml
 application-local.yaml
 

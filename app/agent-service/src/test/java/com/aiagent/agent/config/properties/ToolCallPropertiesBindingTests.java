@@ -21,6 +21,7 @@ import org.springframework.boot.test.context.SpringBootTest;
     "app.tool-call.max-repeated-calls=3",
     "app.tool-call.max-attempts-per-call=3",
     "app.tool-call.retry-interval=500ms",
+    "app.tool-call.max-raw-result-bytes=2097152",
     "app.tool-execution.worker-count=6",
     "app.tool-execution.queue-capacity=12",
     "app.tool-execution.max-concurrency-per-task=3",
@@ -52,6 +53,7 @@ class ToolCallPropertiesBindingTests {
         assertThat(properties.getMaxRepeatedCalls()).isEqualTo(3);
         assertThat(properties.getMaxAttemptsPerCall()).isEqualTo(3);
         assertThat(properties.getRetryInterval()).isEqualTo(Duration.ofMillis(500));
+        assertThat(properties.getMaxRawResultBytes()).isEqualTo(2097152);
         assertThat(executionProperties.getWorkerCount()).isEqualTo(6);
         assertThat(executionProperties.getQueueCapacity()).isEqualTo(12);
         assertThat(executionProperties.getMaxConcurrencyPerTask()).isEqualTo(3);

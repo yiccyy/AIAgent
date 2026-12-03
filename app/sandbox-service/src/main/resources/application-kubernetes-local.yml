@@ -1,0 +1,13 @@
+app:
+  sandbox-runtime:
+    type: kubernetes
+  kubernetes-runtime:
+    namespace: aiagent-sandbox
+    runner-image: aiagent/sandbox-python-runner:local
+    image-pull-policy: IfNotPresent
+    # 仅本地 kind 流程验证允许可变镜像标签和标准容器运行时。
+    allow-mutable-runner-image: true
+    allow-standard-runtime: true
+    node-selector:
+      # 方括号用于保留标签键中的斜杠，避免 Spring 绑定时把它当作路径分隔符移除。
+      "[aiagent.sandbox/node]": "true"

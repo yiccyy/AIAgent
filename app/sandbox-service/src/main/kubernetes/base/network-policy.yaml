@@ -1,0 +1,15 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-sandbox-task-network
+  namespace: aiagent-sandbox
+spec:
+  podSelector:
+    matchLabels:
+      aiagent.sandbox/task: "true"
+  policyTypes:
+    - Ingress
+    - Egress
+  # 不声明任何允许规则，执行 Pod 默认不能访问集群内网或公网。
+  ingress: []
+  egress: []

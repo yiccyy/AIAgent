@@ -1,0 +1,6 @@
+{
+  "at": "2026-11-23T07:32:02.673961Z",
+  "requestId": "20b1fb20-5380-4854-93da-3893f21cdc9f",
+  "message": "实际执行筛选仅支持工具来源",
+  "code": "OBS_INVALID_REQUEST"
+}

@@ -1,0 +1,2041 @@
+openapi: 3.0.3
+info:
+  title: 观测面板管理接口
+  version: 0.5.0
+  description: 2026-11-23核心观测增量：工具实际执行成功率与同步压缩耗时摘要。未改变遥测接入，不代表已接入公司OpenTelemetry。浏览器/api/agent代理到后端/api。
+servers:
+- url: /api/management/observability
+security:
+- adminSession: []
+paths:
+  /session:
+    post:
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - username
+              - password
+              properties:
+                username:
+                  type: string
+                  maxLength: 64
+                  minLength: 1
+                password:
+                  type: string
+                  format: password
+                  minLength: 1
+                  maxLength: 256
+      responses:
+        '200':
+          description: 已登录并设置 HttpOnly Cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+    get:
+      operationId: getSession
+      responses:
+        '200':
+          description: 当前会话
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+    delete:
+      operationId: logout
+      parameters:
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: 撤销会话并清 Cookie
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revoked:
+                    type: boolean
+                required:
+                - revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /overview:
+    get:
+      operationId: getOverview
+      parameters:
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/To'
+      - $ref: '#/components/parameters/Mode'
+      responses:
+        '200':
+          description: 包括局部可用状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Aggregate'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /trends:
+    get:
+      operationId: getTrends
+      parameters:
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/To'
+      - $ref: '#/components/parameters/Mode'
+      - name: metric
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - M01
+          - M02
+          default: M01
+      - name: step
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - 5m
+          - 1h
+          - 1d
+          default: 1h
+      responses:
+        '200':
+          description: 最多 400 个 UTC 有记录桶，超范围返回 400
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trend'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /tasks:
+    get:
+      operationId: listTasks
+      parameters:
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/To'
+      - $ref: '#/components/parameters/Mode'
+      - $ref: '#/components/parameters/Size'
+      - $ref: '#/components/parameters/Cursor'
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - RUNNING
+          - COMPLETED
+          - FAILED
+          - CANCELLED
+          - INTERRUPTED
+      - name: outcome
+        in: query
+        schema:
+          type: string
+          enum:
+          - CONTINUE
+          - NEED_USER_CONFIRMATION
+          - RESOLVED
+          - UNABLE_TO_CONFIRM
+      - name: errorClass
+        in: query
+        schema:
+          type: string
+          maxLength: 64
+      - name: source
+        in: query
+        description: 时间与状态筛选的数据来源，调用异常筛选使用EXISTS并去重任务
+        schema:
+          type: string
+          enum:
+          - TASK
+          - MODEL
+          - TOOL
+          default: TASK
+      - name: timeField
+        in: query
+        description: 在所选source上选择时间归属，调用下钻不额外按任务开始窗口过滤
+        schema:
+          type: string
+          enum:
+          - STARTED_AT
+          - COMPLETED_AT
+          default: STARTED_AT
+      - name: sourceStatus
+        in: query
+        description: MODEL或TOOL来源的真实状态或ABNORMAL，按来源校验
+        schema:
+          type: string
+          maxLength: 32
+      - name: toolName
+        in: query
+        description: 仅TOOL来源可用
+        schema:
+          type: string
+          maxLength: 160
+      - name: executionOnly
+        in: query
+        description: 仅TOOL来源可为true，仅筛实际开始并已终态的调用；与执行成功率同口径，绑定游标
+        schema:
+          type: boolean
+          default: false
+      responses:
+        '200':
+          description: 服务端筛选和键集分页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskPage'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /tasks/{taskId}:
+    get:
+      operationId: getTask
+      parameters:
+      - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: 各类首项为 DataPage，批次另提供 batchPage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /tasks/{taskId}/events:
+    get:
+      operationId: getTaskEvents
+      parameters:
+      - $ref: '#/components/parameters/TaskId'
+      - $ref: '#/components/parameters/RecordSize'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: EVENT 明细别名，按创建时间和 ID 逆序
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /tasks/{taskId}/records:
+    get:
+      operationId: getTaskRecords
+      parameters:
+      - $ref: '#/components/parameters/TaskId'
+      - $ref: '#/components/parameters/RecordSize'
+      - $ref: '#/components/parameters/Cursor'
+      - name: kind
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - MODEL
+          - TOOL
+          - STAGE
+          - EVENT
+          - BATCH
+          default: MODEL
+      - name: batchNo
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 999999999
+        description: 仅 kind=TOOL 可用；单批次游标绑定该筛选，变更后从首项读取。
+      responses:
+        '200':
+          description: 选定一类详情记录分页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordPage'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      description: 默认每页 50，最多 100；按 createdAt DESC,id DESC，模型 createdAt 为开始时间，批次为还原起点。
+  /health:
+    get:
+      operationId: getHealth
+      responses:
+        '200':
+          description: 各来源独立状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /feedback:
+    get:
+      operationId: listFeedback
+      parameters:
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/To'
+      - $ref: '#/components/parameters/Size'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 按首次反馈创建时间过滤的当前反馈列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackPage'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /tasks/{taskId}/feedback:
+    put:
+      operationId: putFeedback
+      parameters:
+      - $ref: '#/components/parameters/TaskId'
+      - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackInput'
+      responses:
+        '200':
+          description: CAS 更新后的当前反馈，冲突返回 409
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Feedback'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    get:
+      operationId: getCurrentFeedback
+      parameters:
+      - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: 当前版本，无标注返回 null 标签和零版本
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Feedback'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tasks/{taskId}/feedback/history:
+    get:
+      operationId: getFeedbackHistory
+      parameters:
+      - $ref: '#/components/parameters/TaskId'
+      - $ref: '#/components/parameters/Size'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 当前字段 id/oldLabel/label/version/createdAt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackHistoryPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /evaluations:
+    get:
+      operationId: listEvaluations
+      parameters:
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/To'
+      - $ref: '#/components/parameters/Size'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 已核验导入的运行列表，空列表 NO_DATA
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationPage'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /evaluations/{runId}:
+    get:
+      operationId: getEvaluation
+      parameters:
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      responses:
+        '200':
+          description: 评测版本和样本统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evaluation'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /usage:
+    get:
+      operationId: getUsage
+      parameters:
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/To'
+      - $ref: '#/components/parameters/Mode'
+      - name: purpose
+        in: query
+        schema:
+          type: string
+          enum:
+          - ALL
+          - MAIN_LOOP
+          - CONTEXT_SUMMARY
+          - CONVERSATION_TITLE
+          - EVALUATION
+          - LEGACY_UNKNOWN
+          default: ALL
+      - name: provider
+        in: query
+        schema:
+          type: string
+          maxLength: 128
+      - name: model
+        in: query
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        '200':
+          description: 分币种和用途的用量费用完整度
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Usage'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /evaluations/{runId}/samples:
+    get:
+      operationId: listEvaluationSamples
+      parameters:
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      - $ref: '#/components/parameters/Size'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 按 sampleId 升序的受权评测样本
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationSamplePage'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tasks/{taskId}/summary:
+    get:
+      operationId: getTaskSummary
+      parameters:
+      - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: 轻量任务摘要；首段来自实际SSE写出，供应商未知用量不补0
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskSummary'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /tasks/{taskId}/timeline:
+    get:
+      operationId: getTaskTimeline
+      parameters:
+      - $ref: '#/components/parameters/TaskId'
+      - $ref: '#/components/parameters/RecordSize'
+      - $ref: '#/components/parameters/Cursor'
+      - name: focusId
+        in: query
+        description: 首项返回同任务的focusedNode，支持定位长任务；绑定分页指纹
+        schema:
+          type: string
+          maxLength: 256
+      responses:
+        '200':
+          description: 有界持久化执行时间线；父子关系来自真实轮次与批次，历史缺失保留未知
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimelinePage'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+components:
+  securitySchemes:
+    adminSession:
+      type: apiKey
+      in: cookie
+      name: obs_session
+  parameters:
+    From:
+      name: from
+      in: query
+      schema:
+        type: string
+        format: date-time
+      description: UTC，含；缺省 to 前 24 小时；与 to 间隔一小时至三十天。
+    To:
+      name: to
+      in: query
+      schema:
+        type: string
+        format: date-time
+      description: UTC，不含；缺省服务器当前时间；不晚于当前时间加一分钟。
+    Mode:
+      name: mode
+      in: query
+      schema:
+        type: string
+        enum:
+        - ALL
+        - KNOWLEDGE
+        - PROBLEM
+        default: ALL
+    Size:
+      name: size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        maxLength: 2048
+      description: AES-GCM 游标，每次生成有效 15 分钟；绑定租户、筛选、资源、页大小和创建截止水位。
+    Csrf:
+      name: X-Observation-CSRF
+      in: header
+      required: true
+      schema:
+        type: string
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+    RecordSize:
+      name: size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+      description: 记录与事件子资源默认五十项，初次任务详情显式取一百项。
+  responses:
+    Invalid:
+      description: 参数无效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: 会话缺失或过期
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: 权限或 CSRF 不足
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 对象不存在或不属于授权租户
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: 乐观版本冲突
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimited:
+      description: 限流
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: 必需数据源不可用
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Timeout:
+      description: 查询等待超时；不承诺浏览器断开即撤销运行 SQL
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    DataState:
+      type: string
+      enum:
+      - OK
+      - NO_DATA
+      - NOT_COLLECTED
+      - NOT_APPLICABLE
+      - UNKNOWN
+      - UNAVAILABLE
+      - STALE
+      - PARTIAL
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        requestId:
+          type: string
+        at:
+          type: string
+          format: date-time
+      required:
+      - code
+      - message
+      - requestId
+      - at
+    Session:
+      type: object
+      properties:
+        account:
+          type: object
+          properties:
+            username:
+              type: string
+            tenantScope:
+              type: string
+          required:
+          - username
+          - tenantScope
+        csrfToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - account
+      - csrfToken
+      - expiresAt
+    Range:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        mode:
+          type: string
+          enum:
+          - ALL
+          - KNOWLEDGE
+          - PROBLEM
+      required:
+      - from
+      - to
+      - mode
+      description: UTC 半开窗口 [from,to)，一小时至三十天；mode 为服务端解析后的值。
+    Source:
+      type: object
+      properties:
+        source:
+          type: string
+          description: 总览分组为 TASK_DB/MODEL_DB/TOOL_DB/STAGE_DB/QUALITY_DB；健康另包含监控组件和后端进程。
+        state:
+          $ref: '#/components/schemas/DataState'
+        checkedAt:
+          type: string
+          format: date-time
+        watermark:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - source
+      - state
+      description: 字段为 source，不是 name。总览带 checkedAt/watermark；健康全部来源带 checkedAt；部分用量及详情来源仅有 source/state，缺失不能补造水位。
+    Metric:
+      type: object
+      properties:
+        value:
+          type: number
+          nullable: true
+        unit:
+          type: string
+        state:
+          $ref: '#/components/schemas/DataState'
+        sampleCount:
+          type: integer
+          format: int64
+          minimum: 0
+        missingCount:
+          type: integer
+          format: int64
+          minimum: 0
+        numerator:
+          type: integer
+          format: int64
+          nullable: true
+        denominator:
+          type: integer
+          format: int64
+          nullable: true
+        watermark:
+          type: string
+          format: date-time
+          nullable: true
+        checkedAt:
+          type: string
+          format: date-time
+        method:
+          type: string
+          nullable: true
+        scope:
+          type: string
+          enum:
+          - TENANT
+          - DEPLOYMENT
+        p50:
+          type: number
+          nullable: true
+        p95:
+          type: number
+          nullable: true
+      required:
+      - value
+      - unit
+      - state
+      - sampleCount
+      - missingCount
+      - numerator
+      - denominator
+      - watermark
+      - checkedAt
+      - method
+      - scope
+      description: 当前管理业务指标 scope=TENANT；耗时分位数为有限直方图桶上界，超出最大有限桶保留空值。M15 按任务模式过滤反馈；feedbackCoverage 为终态排障任务窗口的标注覆盖。指定模式的
+        M16 按关联任务样本过滤，未关联任务样本计 missingCount。
+    Aggregate:
+      type: object
+      properties:
+        range:
+          $ref: '#/components/schemas/Range'
+        asOf:
+          type: string
+          format: date-time
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        metrics:
+          type: object
+          additionalProperties:
+            oneOf:
+            - $ref: '#/components/schemas/Metric'
+            - type: array
+              items:
+                type: object
+            - type: number
+              nullable: true
+          description: M01～M17 为 Metric；另含 modelFirstText、usageCoverage、contextSavingsRate、searchEmptyRate、searchFailureRate、eventDispatchMs、heartbeatOverdue、feedbackCoverage
+            及 toolExecutionSuccessRate 等 Metric；taskStates/toolStates/toolRanking/stages/searchTypes 为有限分组数组；
+            toolRanking 每项含 executionCount、executionSucceeded 和 executionSuccessRate（Metric）；
+            contextBudget/contextRejected/oldestEventSeconds 为可空数值。
+      required:
+      - range
+      - asOf
+      - sources
+      - metrics
+    Trend:
+      type: object
+      properties:
+        range:
+          $ref: '#/components/schemas/Range'
+        asOf:
+          type: string
+          format: date-time
+        metric:
+          type: string
+          enum:
+          - M01
+          - M02
+        points:
+          type: array
+          items:
+            type: object
+            properties:
+              at:
+                type: string
+                format: date-time
+              value:
+                type: number
+              sampleCount:
+                type: integer
+                format: int64
+                minimum: 1
+            required:
+            - at
+            - value
+            - sampleCount
+          maxItems: 400
+      required:
+      - range
+      - asOf
+      - metric
+      - points
+      description: at 是 UTC 桶起点；当前只返回实际有记录的桶，不把空桶补为零。
+    Task:
+      type: object
+      properties:
+        id:
+          type: string
+          maxLength: 64
+        mode:
+          type: string
+          nullable: true
+        status:
+          type: string
+        outcome:
+          type: string
+          nullable: true
+        currentStage:
+          type: string
+          nullable: true
+        modelRequestCount:
+          type: integer
+          format: int64
+          minimum: 0
+        promptHash:
+          type: string
+          nullable: true
+        errorClass:
+          type: string
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        durationMs:
+          type: number
+          nullable: true
+        firstAnswerMs:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        toolCallCount:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        totalTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        unknownUsageCount:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        firstAnswerAt:
+          type: string
+          format: date-time
+          nullable: true
+        matchedNodeId:
+          type: string
+          maxLength: 256
+          nullable: true
+      required:
+      - id
+      - mode
+      - status
+      - outcome
+      - currentStage
+      - modelRequestCount
+      - promptHash
+      - errorClass
+      - startedAt
+      - completedAt
+      - durationMs
+      description: modelRequestCount 取业务轮次与当前主调用/旧调用观测数较大者；不包括摘要标题。历史模式保持 null，不从当前会话猜填。
+    DataPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        nextCursor:
+          type: string
+          nullable: true
+        snapshotAt:
+          type: string
+          format: date-time
+        range:
+          $ref: '#/components/schemas/Range'
+        state:
+          $ref: '#/components/schemas/DataState'
+      required:
+      - items
+      - nextCursor
+      - snapshotAt
+      description: 创建截止水位+键集分页，不冻结动态状态或 ID 队列；改变筛选或刷新从首项重新读取。
+    TaskPage:
+      allOf:
+      - $ref: '#/components/schemas/DataPage'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/Task'
+            maxItems: 100
+    ModelCall:
+      type: object
+      properties:
+        id:
+          type: string
+        callId:
+          type: string
+        modelRound:
+          type: integer
+          format: int64
+          nullable: true
+        purpose:
+          type: string
+        provider:
+          type: string
+          nullable: true
+        model:
+          type: string
+          nullable: true
+        status:
+          type: string
+        usageSource:
+          type: string
+        promptTokens:
+          type: integer
+          format: int64
+          nullable: true
+        completionTokens:
+          type: integer
+          format: int64
+          nullable: true
+        firstTextMs:
+          type: integer
+          format: int64
+          nullable: true
+        durationMs:
+          type: integer
+          format: int64
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        errorClass:
+          type: string
+          nullable: true
+          description: 有限错误分类，不返回供应商异常正文。
+        promptHash:
+          type: string
+          nullable: true
+          description: 实际请求或无密钥配置的 SHA-256，不返回正文。
+        configHash:
+          type: string
+          nullable: true
+          description: 实际请求或无密钥配置的 SHA-256，不返回正文。
+        modelVersion:
+          type: string
+          nullable: true
+          description: 供应商显式版本，缺失保持空值，不用配置模型别名冒充。
+      required:
+      - id
+      - callId
+      - modelRound
+      - purpose
+      - provider
+      - model
+      - status
+      - usageSource
+      - promptTokens
+      - completionTokens
+      - firstTextMs
+      - durationMs
+      - createdAt
+      - completedAt
+      - errorClass
+      - promptHash
+      - configHash
+      - modelVersion
+      description: createdAt 是模型调用开始时间别名；历史 callId 可为 legacy-数字，不能仅按 UUID 校验。 v16 补全实际请求 promptHash/configHash 与供应商显式
+        modelVersion；模型模式查询使用可信调用快照，标题无 taskId 不会因此被模式筛选遗漏。
+    ToolCall:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        toolCallId:
+          type: string
+        toolName:
+          type: string
+        status:
+          type: string
+        attempts:
+          type: integer
+          format: int64
+          minimum: 0
+        durationMs:
+          type: integer
+          format: int64
+          nullable: true
+        errorClass:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        batchNo:
+          type: integer
+          format: int64
+          nullable: true
+          minimum: 1
+        callIndex:
+          type: integer
+          nullable: true
+          minimum: 0
+        queueMs:
+          type: integer
+          format: int64
+          nullable: true
+          minimum: 0
+      required:
+      - id
+      - toolCallId
+      - toolName
+      - status
+      - attempts
+      - durationMs
+      - errorClass
+      - createdAt
+      - startedAt
+      - completedAt
+      - batchNo
+      description: v17 提供真实提交至工作线程的 queueMs 和批次内零起始 callIndex；历史未知保持空值。UNKNOWN 不是未执行。
+    ToolBatch:
+      type: object
+      properties:
+        id:
+          type: string
+        batchNo:
+          type: integer
+          format: int64
+          minimum: 1
+        plannedCount:
+          type: integer
+          format: int64
+          minimum: 0
+        terminalCount:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        allTerminalAt:
+          type: string
+          format: date-time
+          nullable: true
+        barrierStatus:
+          type: string
+          enum:
+          - PLANNED
+          - RUNNING
+          - TERMINAL
+          - APPENDED
+          - STOPPED
+          - UNKNOWN
+        wallMs:
+          type: integer
+          format: int64
+          nullable: true
+        source:
+          type: string
+          enum:
+          - RECORDED
+          - DERIVED
+        plannedAt:
+          type: string
+          format: date-time
+          nullable: true
+        resultsAppendedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - id
+      - batchNo
+      - plannedCount
+      - terminalCount
+      - createdAt
+      - startedAt
+      - allTerminalAt
+      - barrierStatus
+      - wallMs
+      - source
+      - plannedAt
+      - resultsAppendedAt
+      description: v17 新批次在执行计划事务记录；startedAt 为真实 RUNNING 端点，allTerminalAt 为全部成员持久化终态，resultsAppendedAt 仅统一回填后记录。DERIVED
+        历史缺少计划与回填时间保持空值，不从完成顺序猜测。
+    Stage:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        type:
+          type: string
+        status:
+          type: string
+        durationMs:
+          type: integer
+          format: int64
+          nullable: true
+        tokenBefore:
+          type: integer
+          format: int64
+          nullable: true
+        tokenAfter:
+          type: integer
+          format: int64
+          nullable: true
+        tokenBudget:
+          type: integer
+          format: int64
+          nullable: true
+        resultCount:
+          type: integer
+          format: int64
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - id
+      - type
+      - status
+      - durationMs
+      - tokenBefore
+      - tokenAfter
+      - tokenBudget
+      - resultCount
+      - createdAt
+      - startedAt
+      - completedAt
+      description: 新阶段端点由调用方捕获；旧重载和历史记录端点为空，不从 durationMs 反推。
+    Event:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        sequence:
+          type: integer
+          format: int64
+        type:
+          type: string
+        source:
+          type: string
+        publishStatus:
+          type: string
+          description: TASK_EVENT返回实际发布状态，工具等仅审计事件返回NOT_APPLICABLE，不计入待发布积压。
+        createdAt:
+          type: string
+          format: date-time
+        eventType:
+          type: string
+          nullable: true
+          description: 实际任务事件子类型，仅返回服务端白名单值
+        stage:
+          type: string
+          nullable: true
+          description: 安全阶段分类，不包含事件正文
+        errorClass:
+          type: string
+          nullable: true
+          description: 有限安全错误分类
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 实际事件发布时间，与服务端SSE写出不同
+      required:
+      - id
+      - sequence
+      - type
+      - source
+      - publishStatus
+      - createdAt
+      description: 不返回 event_data、用户消息或工具参数。
+    ModelPage:
+      allOf:
+      - $ref: '#/components/schemas/DataPage'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/ModelCall'
+            maxItems: 100
+    ToolPage:
+      allOf:
+      - $ref: '#/components/schemas/DataPage'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/ToolCall'
+            maxItems: 100
+    StagePage:
+      allOf:
+      - $ref: '#/components/schemas/DataPage'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/Stage'
+            maxItems: 100
+    EventPage:
+      allOf:
+      - $ref: '#/components/schemas/DataPage'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/Event'
+            maxItems: 100
+    BatchPage:
+      allOf:
+      - $ref: '#/components/schemas/DataPage'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/ToolBatch'
+            maxItems: 100
+    RecordPage:
+      description: kind 决定 items 类型；响应无 kind，空页可能符合多种记录类型，因此使用 anyOf。各类型均为 DataPage。
+      anyOf:
+      - $ref: '#/components/schemas/ModelPage'
+      - $ref: '#/components/schemas/ToolPage'
+      - $ref: '#/components/schemas/StagePage'
+      - $ref: '#/components/schemas/EventPage'
+      - $ref: '#/components/schemas/BatchPage'
+    TaskDetail:
+      type: object
+      properties:
+        task:
+          $ref: '#/components/schemas/Task'
+        asOf:
+          type: string
+          format: date-time
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        models:
+          $ref: '#/components/schemas/ModelPage'
+        tools:
+          $ref: '#/components/schemas/ToolPage'
+        stages:
+          $ref: '#/components/schemas/StagePage'
+        events:
+          $ref: '#/components/schemas/EventPage'
+        batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolBatch'
+          maxItems: 100
+        batchPage:
+          $ref: '#/components/schemas/BatchPage'
+        truncated:
+          type: boolean
+      required:
+      - task
+      - asOf
+      - sources
+      - models
+      - tools
+      - stages
+      - events
+      - batches
+      - batchPage
+      - truncated
+      description: 每类首项最多 100；四类明细均为分页对象，不是数组；batches 仅兼容首批次数组，完整批次走 batchPage/records。
+    Health:
+      type: object
+      properties:
+        checkedAt:
+          type: string
+          format: date-time
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/HealthSource'
+        grafanaUrl:
+          type: string
+          format: uri
+      required:
+      - checkedAt
+      - sources
+      - grafanaUrl
+      description: 八个固定来源：数据库、Prometheus、Grafana 和五个后端进程；后端探测本机固定端口，不接受客户端 URL。
+    FeedbackInput:
+      type: object
+      properties:
+        label:
+          type: string
+          enum:
+          - CONFIRMED_RESOLVED
+          - NOT_RESOLVED
+          - UNSURE
+        expectedVersion:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 2147483647
+      required:
+      - label
+      - expectedVersion
+      description: 当前没有 reasonCode 接口字段。
+    Feedback:
+      type: object
+      properties:
+        label:
+          type: string
+          nullable: true
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+      - label
+      - version
+      description: 当前反馈：无标注返回 label=null,version=0；不默认正反馈，不返回 auditId。
+    FeedbackRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        taskId:
+          type: string
+        label:
+          type: string
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - taskId
+      - label
+      - version
+      - createdAt
+      - updatedAt
+    FeedbackHistory:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        oldLabel:
+          type: string
+          nullable: true
+        label:
+          type: string
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - oldLabel
+      - label
+      - version
+      - createdAt
+      description: 当前接口未返回 actor，数据库保留操作者事实。
+    FeedbackPage:
+      allOf:
+      - $ref: '#/components/schemas/DataPage'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/FeedbackRow'
+            maxItems: 100
+    FeedbackHistoryPage:
+      allOf:
+      - $ref: '#/components/schemas/DataPage'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/FeedbackHistory'
+            maxItems: 100
+    Evaluation:
+      type: object
+      properties:
+        id:
+          type: string
+        datasetVersion:
+          type: string
+        implementationHash:
+          type: string
+        sourceHash:
+          type: string
+        sampleCount:
+          type: integer
+          format: int64
+          minimum: 1
+        passedCount:
+          type: integer
+          format: int64
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - datasetVersion
+      - implementationHash
+      - sampleCount
+      - passedCount
+      - createdAt
+      description: 列表不含 sourceHash；单运行详情含该核验摘要。空列表当前 NO_DATA，不表示真实质量为零。
+    EvaluationSample:
+      type: object
+      properties:
+        id:
+          type: string
+        sampleId:
+          type: string
+        taskId:
+          type: string
+          nullable: true
+        passed:
+          type: boolean
+        method:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - sampleId
+      - taskId
+      - passed
+      - method
+      - createdAt
+    EvaluationPage:
+      allOf:
+      - $ref: '#/components/schemas/DataPage'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/Evaluation'
+            maxItems: 100
+    EvaluationSamplePage:
+      allOf:
+      - $ref: '#/components/schemas/DataPage'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/EvaluationSample'
+            maxItems: 100
+    UsageGroup:
+      type: object
+      properties:
+        purpose:
+          type: string
+        provider:
+          type: string
+          nullable: true
+        model:
+          type: string
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+        priceVersion:
+          type: string
+          nullable: true
+        callCount:
+          type: integer
+          format: int64
+          minimum: 1
+        promptTokens:
+          type: integer
+          format: int64
+          nullable: true
+        completionTokens:
+          type: integer
+          format: int64
+          nullable: true
+        knownCost:
+          type: number
+          nullable: true
+        unknownUsageCount:
+          type: integer
+          format: int64
+          minimum: 0
+        unknownPriceCount:
+          type: integer
+          format: int64
+          minimum: 0
+        state:
+          $ref: '#/components/schemas/DataState'
+      required:
+      - purpose
+      - provider
+      - model
+      - currency
+      - priceVersion
+      - callCount
+      - promptTokens
+      - completionTokens
+      - knownCost
+      - unknownUsageCount
+      - unknownPriceCount
+      - state
+    Usage:
+      type: object
+      properties:
+        asOf:
+          type: string
+          format: date-time
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageGroup'
+          maxItems: 200
+        unknownUsageCount:
+          type: integer
+          format: int64
+          minimum: 0
+        unknownPriceCount:
+          type: integer
+          format: int64
+          minimum: 0
+        source:
+          $ref: '#/components/schemas/Source'
+      required:
+      - asOf
+      - groups
+      - unknownUsageCount
+      - unknownPriceCount
+      - source
+      description: 默认 ALL 不含评测；按调用 startedAt 归属窗口，与总览按模型完成时间不同。费用取首次价格快照。
+    HealthSource:
+      allOf:
+      - $ref: '#/components/schemas/Source'
+      - type: object
+        required:
+        - checkedAt
+        properties:
+          source:
+            type: string
+            enum:
+            - TASK_DB
+            - PROMETHEUS
+            - GRAFANA
+            - AGENT_SERVICE
+            - MCP_SERVICE
+            - RAG_SERVICE
+            - RAG_MANAGER
+            - SANDBOX_SERVICE
+      description: 当前八个固定本机健康来源均返回 checkedAt，不将 checkedAt 当业务数据水位。
+    TaskSummary:
+      type: object
+      properties:
+        task:
+          $ref: '#/components/schemas/Task'
+        asOf:
+          type: string
+          format: date-time
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        toolSummary:
+          $ref: '#/components/schemas/ToolSummary'
+        compression:
+          $ref: '#/components/schemas/CompressionSummary'
+      required:
+      - task
+      - asOf
+      - sources
+      - toolSummary
+      - compression
+    TimelineNode:
+      type: object
+      properties:
+        parentId:
+          type: string
+          nullable: true
+        toolCallId:
+          type: string
+          nullable: true
+        errorClass:
+          type: string
+          nullable: true
+        id:
+          type: string
+        kind:
+          type: string
+        label:
+          type: string
+        status:
+          type: string
+        modelRound:
+          type: integer
+          minimum: 1
+          nullable: true
+        batchNo:
+          type: integer
+          minimum: 1
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        durationMs:
+          type: number
+          minimum: 0
+          nullable: true
+          description: 执行节点为实际耗时；FIRST_ANSWER为距任务接收至服务端首段写出的耗时；事件时间点可空
+        missingFields:
+          type: array
+          items:
+            type: string
+          maxItems: 20
+        details:
+          type: object
+          description: 只包含显式白名单元数据，不返回原始提示词、用户消息、工具参数、结果或事件正文
+      required:
+      - parentId
+      - toolCallId
+      - errorClass
+      - id
+      - kind
+      - label
+      - status
+      - modelRound
+      - batchNo
+      - startedAt
+      - completedAt
+      - durationMs
+      - missingFields
+      - details
+      additionalProperties: false
+    TimelinePage:
+      allOf:
+      - $ref: '#/components/schemas/DataPage'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/TimelineNode'
+            maxItems: 100
+          state:
+            $ref: '#/components/schemas/DataState'
+          sources:
+            type: array
+            items:
+              $ref: '#/components/schemas/Source'
+          focusedNode:
+            allOf:
+            - $ref: '#/components/schemas/TimelineNode'
+            nullable: true
+        required:
+        - items
+        - state
+        - sources
+        - focusedNode
+    ToolSummary:
+      type: object
+      properties:
+        callCount:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        succeededCount:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        nonSuccessCount:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        executionSuccessRate:
+          $ref: '#/components/schemas/Metric'
+      required:
+      - callCount
+      - succeededCount
+      - nonSuccessCount
+      - executionSuccessRate
+    CompressionSummary:
+      type: object
+      properties:
+        triggerCount:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        completedCount:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        activeCount:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        totalDurationMs:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        missingCount:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        state:
+          $ref: '#/components/schemas/DataState'
+        durationRatio:
+          $ref: '#/components/schemas/Metric'
+        firstNodeId:
+          type: string
+          nullable: true
+          maxLength: 256
+      required:
+      - triggerCount
+      - completedCount
+      - activeCount
+      - totalDurationMs
+      - missingCount
+      - state
+      - durationRatio
+      - firstNodeId
+      description: 仅累计实际同步压缩墙钟时间，NOT_APPLICABLE预算观察与摘要模型子调用不重复计入；覆盖或端点缺失显示不完整，运行中或不完整不计算任务占比

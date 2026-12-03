@@ -6,3 +6,17 @@ dependencies {
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
 }
+
+sourceSets {
+    preparation {
+        java.srcDir rootProject.file('loadtest/rag-java')
+        compileClasspath += sourceSets.main.output + configurations.runtimeClasspath
+        runtimeClasspath += output + compileClasspath
+    }
+}
+
+tasks.register('prepareKnowledgeData', JavaExec) {
+    description = '离线验证现有知识文档与分块，不调用模型或写入 ES。'
+    classpath = sourceSets.preparation.runtimeClasspath
+    mainClass = 'com.aiagent.rag.loadtest.PrepareKnowledgeData'
+}

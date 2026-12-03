@@ -1,0 +1,16 @@
+# 只供独立功能验证环境加载，不修改默认开发/生产配置。
+app:
+  devops-client:
+    mock-enabled: true
+  mock-log:
+    enabled: true
+    database-path: ${APP_MOCK_LOG_DATABASE_PATH}
+    # 功能准备候选：10 次/秒 × 0.2 秒 = 2 个查询线程；同样保留 0.2 秒队列预算。
+    # 正式压测之前使用实测时延、下游容量及实例数重新计算。
+    worker-count: 2
+    queue-capacity: 2
+    max-queue-wait: 200ms
+    operation-timeout: 10s
+    sql-timeout-seconds: 5
+    max-trace-logs: 1000
+    moving-time-enabled: true

@@ -5,6 +5,7 @@ import com.aiagent.agent.common.user.UserRequestContext;
 import com.aiagent.agent.conversation.api.ConversationResponse;
 import com.aiagent.agent.conversation.api.CreateConversationRequest;
 import com.aiagent.agent.conversation.api.MessageResponse;
+import com.aiagent.agent.conversation.api.UpdateConversationRequest;
 import com.aiagent.agent.conversation.cache.ConversationCacheMessage;
 import com.aiagent.agent.conversation.repository.ConversationMapper;
 import com.aiagent.agent.task.api.CreateTaskRequest;
@@ -15,13 +16,10 @@ import com.aiagent.agent.task.enums.TaskStatus;
 import com.aiagent.agent.task.event.AgentTaskEvent;
 import com.aiagent.agent.task.event.AgentTaskEventType;
 import com.aiagent.agent.task.event.TaskEventService;
-import com.aiagent.agent.task.event.TaskStreamEvent;
 import com.aiagent.agent.task.model.TaskResult;
 import com.aiagent.agent.task.model.TaskStartResult;
 import com.aiagent.agent.task.service.AgentTaskPersistenceService;
 import com.aiagent.agent.task.service.AgentTaskQueryService;
-import com.aiagent.agent.task.service.ConversationTaskLockService;
-import com.aiagent.agent.task.service.TaskCancellationService;
 import com.aiagent.agent.task.service.ToolExecutionLifecycleService;
 import com.aiagent.agent.tool.constant.ToolResultDescriptionConstants;
 import com.aiagent.agent.tool.api.ToolInvocationTarget;
@@ -34,6 +32,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -85,12 +89,6 @@ class ConversationPersistenceIntegrationTests {
     private AgentTaskQueryService taskQueryService;
 
     @Autowired
-    private ConversationTaskLockService taskLockService;
-
-    @Autowired
-    private TaskCancellationService cancellationService;
-
-    @Autowired
     private ConversationCacheService cacheService;
 
     @Autowired
@@ -121,6 +119,13 @@ class ConversationPersistenceIntegrationTests {
             new CreateConversationRequest(null)).block();
         TaskStartResult taskStartResult = taskPersistenceService.createTaskReactive(userContext, conversation.id(),
             new CreateTaskRequest("检查订单服务", null), "idem-1").block();
+        // 首轮事务必须立即写入兜底标题，避免模型较慢时界面长期显示“新对话”。
+        assertThat(taskStartResult.titleGenerationNeeded()).isTrue();
+        assertThat(conversationMapper.findConversation(conversation.id(), "tenant-a", "user-a"))
+            .satisfies(saved -> {
+                assertThat(saved.getTitle()).isEqualTo("检查订单服务");
+                assertThat(saved.getTitleSource()).isEqualTo("FALLBACK");
+            });
         ToolExecutionResult tool = ToolExecutionResult.success("call-1", "service_status",
             ToolResultStatus.SUCCESS, ToolResultDescriptionConstants.SUCCESS,
             new tools.jackson.databind.ObjectMapper().createObjectNode().put("status", "UP"), 1)
@@ -149,8 +154,34 @@ class ConversationPersistenceIntegrationTests {
             new CreateTaskRequest("检查订单服务", null), "idem-1").block();
         assertThat(duplicate.existingTask()).isTrue();
         assertThatThrownBy(() -> taskPersistenceService.createTaskReactive(userContext, conversation.id(),
+            new CreateTaskRequest("检查其他服务", null), "idem-1").block())
+            .isInstanceOf(AgentException.class)
+            .hasMessageContaining("Idempotency-Key 已用于其他任务请求");
+        assertThatThrownBy(() -> taskPersistenceService.createTaskReactive(userContext, conversation.id(),
             new CreateTaskRequest("继续检查", 999L), "idem-2").block())
             .isInstanceOf(AgentException.class);
+    }
+
+    @Test
+    void shouldNeverOverwriteUserTitleWithLateModelResult() {
+        // 1、首轮写入兜底标题；2、用户手工改名；3、迟到的模型结果不得覆盖。
+        UserRequestContext user = new UserRequestContext("tenant-title", "user-title");
+        ConversationResponse conversation = conversationManagementService.createConversationReactive(user,
+            new CreateConversationRequest(null)).block();
+        taskPersistenceService.createTaskReactive(user, conversation.id(),
+            new CreateTaskRequest("排查支付回调超时", null), "idem-title").block();
+        conversationManagementService.updateConversationReactive(user, conversation.id(),
+            new UpdateConversationRequest("支付告警复盘", null)).block();
+
+        Boolean changed = conversationManagementService.updateGeneratedTitleReactive(
+            user, conversation.id(), "支付回调超时").block();
+
+        assertThat(changed).isFalse();
+        assertThat(conversationMapper.findConversation(conversation.id(), "tenant-title", "user-title"))
+            .satisfies(saved -> {
+                assertThat(saved.getTitle()).isEqualTo("支付告警复盘");
+                assertThat(saved.getTitleSource()).isEqualTo("USER");
+            });
     }
 
     @Test
@@ -170,14 +201,100 @@ class ConversationPersistenceIntegrationTests {
 
         AgentTaskEvent completedEvent = AgentTaskEvent.taskCompleted(task.task().getId(), "任务已经完成", 1,
             List.of(), 20L, TaskOutcome.CONTINUE, null);
-        TaskStreamEvent stored = eventStreamService.appendTerminalEvent(task.task().getId(), completedEvent);
-
-        assertThat(stored.event().getType()).isEqualTo(completedEvent.getType());
-        assertThat(stored.event().getAnswer()).isEqualTo("任务已经完成");
+        eventStreamService.appendTerminalEvent(task.task().getId(), completedEvent);
         StepVerifier.create(eventStreamService.resumeEventsReactive(task.task().getId(), "0-0")
             .takeUntil(event -> event.event().getType() == AgentTaskEventType.TASK_COMPLETED))
             .expectNextMatches(event -> event.event().getType() == AgentTaskEventType.TASK_COMPLETED)
             .verifyComplete();
+    }
+
+    @Test
+    void shouldWakeWaitingEventReaderAndContinueFromCursor() {
+        // 1、先订阅尚无事件的任务；2、写入后立即唤醒读取；
+        // 3、断开后从事件 ID 继续且不重复。
+        UserRequestContext user = new UserRequestContext("tenant-live-event", "user-live-event");
+        ConversationResponse conversation = conversationManagementService.createConversationReactive(user,
+            new CreateConversationRequest(null)).block();
+        TaskStartResult task = taskPersistenceService.createTaskReactive(user, conversation.id(),
+            new CreateTaskRequest("验证实时事件", null), "idem-live-event").block();
+        String taskId = task.task().getId();
+        AtomicReference<String> cursor = new AtomicReference<>();
+
+        StepVerifier.create(eventStreamService.resumeEventsReactive(taskId, "0-0").take(1))
+            .then(() -> eventStreamService.appendEvent(taskId, null, 0,
+                AgentTaskEvent.contentDelta(taskId, "第一段")))
+            .assertNext(event -> {
+                cursor.set(event.id());
+                assertThat(event.event().getContent()).isEqualTo("第一段");
+            })
+            .expectComplete()
+            .verify(Duration.ofSeconds(10));
+        StepVerifier.create(eventStreamService.resumeEventsReactive(taskId, cursor.get()).take(1))
+            .then(() -> eventStreamService.appendEvent(taskId, null, 0,
+                AgentTaskEvent.contentDelta(taskId, "第二段")))
+            .assertNext(event -> assertThat(event.event().getContent()).isEqualTo("第二段"))
+            .expectComplete()
+            .verify(Duration.ofSeconds(10));
+    }
+
+    @Test
+    void shouldKeepTaskEventsInDatabaseWhenRedisStopsAndPublishInOrderAfterRecovery() {
+        UserRequestContext user = new UserRequestContext("tenant-event-recovery", "user-event-recovery");
+        ConversationResponse conversation = conversationManagementService.createConversationReactive(user,
+            new CreateConversationRequest(null)).block();
+        TaskStartResult task = taskPersistenceService.createTaskReactive(user, conversation.id(),
+            new CreateTaskRequest("验证事件补发", null), "idem-event-recovery").block();
+        String taskId = task.task().getId();
+        REDIS.getDockerClient().pauseContainerCmd(REDIS.getContainerId()).exec();
+        try {
+            // 1、Redis 不可用时继续保存事件；2、数据库保持原始顺序；3、恢复后自动有序补发。
+            eventStreamService.appendEvent(taskId, null, 0, AgentTaskEvent.contentDelta(taskId, "第一段"));
+            eventStreamService.appendEvent(taskId, null, 0, AgentTaskEvent.contentDelta(taskId, "第二段"));
+            Integer savedCount = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM agent_event WHERE task_id = ? AND event_type = 'TASK_EVENT'
+                """, Integer.class, taskId);
+            assertThat(savedCount).isEqualTo(2);
+        } finally {
+            REDIS.getDockerClient().unpauseContainerCmd(REDIS.getContainerId()).exec();
+        }
+        StepVerifier.create(eventStreamService.resumeEventsReactive(taskId, "0-0").take(2))
+            .expectNextMatches(event -> event.event().getEventSequence() == 1
+                && "第一段".equals(event.event().getContent()))
+            .expectNextMatches(event -> event.event().getEventSequence() == 2
+                && "第二段".equals(event.event().getContent()))
+            .expectComplete()
+            .verify(Duration.ofSeconds(20));
+    }
+
+    @Test
+    void shouldCreateOnlyOneTaskForConcurrentSameKeyRequests() throws Exception {
+        UserRequestContext user = new UserRequestContext("tenant-same-key", "user-same-key");
+        ConversationResponse conversation = conversationManagementService.createConversationReactive(user,
+            new CreateConversationRequest(null)).block();
+        CreateTaskRequest request = new CreateTaskRequest("并发提交同一问题", null);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> createAfterSignal(user, conversation.id(), request, ready, start));
+            var second = executor.submit(() -> createAfterSignal(user, conversation.id(), request, ready, start));
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            TaskStartResult firstResult = first.get(10, TimeUnit.SECONDS);
+            TaskStartResult secondResult = second.get(10, TimeUnit.SECONDS);
+            assertThat(firstResult.task().getId()).isEqualTo(secondResult.task().getId());
+            assertThat(firstResult.existingTask() || secondResult.existingTask()).isTrue();
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    /** 让两次请求同时进入事务，验证会话行锁覆盖真实竞争场景。 */
+    private TaskStartResult createAfterSignal(UserRequestContext user, String conversationId,
+        CreateTaskRequest request, CountDownLatch ready, CountDownLatch start) throws InterruptedException {
+        ready.countDown();
+        start.await();
+        return taskPersistenceService.createTask(user, conversationId, request, "same-key");
     }
 
     @Test
@@ -276,15 +393,10 @@ class ConversationPersistenceIntegrationTests {
     }
 
     @Test
-    void shouldCoordinateTaskLockCancellationCacheAndEventContinuation() {
-        // 1、验证同一会话只有一个任务锁；2、验证取消通知；
-        // 3、验证会话缓存和 SSE 续传。
+    void shouldReadConversationCache() {
+        // 1、写入多轮消息缓存；2、只读取最近的消息轮次。
         UserRequestContext userContext = new UserRequestContext("tenant-b", "user-b");
         String conversationId = "conversation-redis";
-        assertThat(taskLockService.tryLockConversation(userContext, conversationId, "task-a")).isTrue();
-        assertThat(taskLockService.tryLockConversation(userContext, conversationId, "task-b")).isFalse();
-        cancellationService.sendCancellation("task-a");
-        assertThat(cancellationService.isCancellationRequested("task-a")).isTrue();
 
         ConversationCacheMessage firstUser = new ConversationCacheMessage(1L, 1, "task-a", null,
             "USER", "COMPLETED", "第一轮", true);
@@ -301,14 +413,6 @@ class ConversationPersistenceIntegrationTests {
         assertThat(cacheService.loadRecentMessagesReactive(userContext, conversationId).block().messages())
             .extracting(ConversationCacheMessage::content).containsExactly("第二轮", "第二轮回答");
 
-        TaskStreamEvent stored = eventStreamService.appendEventReactive("task-a",
-            AgentTaskEvent.taskStarted("task-a")).block();
-        StepVerifier.create(eventStreamService.resumeEventsReactive("task-a", "0-0").take(1))
-            .assertNext(event -> {
-                assertThat(event.id()).isEqualTo(stored.id());
-                assertThat(event.event().getTaskId()).isEqualTo("task-a");
-            }).verifyComplete();
-        taskLockService.releaseTaskLock(userContext, conversationId, "task-a");
     }
 
     @Test

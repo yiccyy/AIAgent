@@ -2,8 +2,8 @@ package com.aiagent.agent.task.service;
 
 import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.config.database.DatabaseOperationExecutor;
-import com.aiagent.agent.config.properties.AppProperties.ToolCallProperties;
 import com.aiagent.agent.conversation.repository.ConversationMapper;
+import com.aiagent.agent.observability.management.ToolObservationRecorder;
 import com.aiagent.agent.task.entity.AgentEventEntity;
 import com.aiagent.agent.task.entity.AgentTaskEntity;
 import com.aiagent.agent.task.entity.ToolExecutionEntity;
@@ -16,6 +16,7 @@ import com.aiagent.agent.tool.model.ToolErrorType;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
 import com.aiagent.agent.tool.model.ToolResultStatus;
 import com.aiagent.agent.tool.service.ToolResultFormatter;
+import com.aiagent.agent.tool.service.ToolIdempotencyKeyGenerator;
 import com.aiagent.agent.tool.service.ToolResultSnapshot;
 import com.aiagent.agent.tool.service.ToolResultSnapshotReference;
 import com.aiagent.agent.tool.service.ToolResultSnapshotStore;
@@ -55,30 +56,33 @@ public class ToolExecutionLifecycleService {
     private final ToolResultFormatter toolResultFormatter;
     private final Clock clock;
     private final ToolResultSnapshotStore snapshotStore;
-    private final ToolCallProperties toolCallProperties;
+    private ToolObservationRecorder toolObservationRecorder;
 
-    /** 使用生产快照实现和结果长度配置创建工具生命周期服务。 */
+    /** 可选采集器不改变旧入口构造，生产工具计划与 PENDING 共用事务。 */
+    @Autowired(required = false)
+    public void setToolObservationRecorder(ToolObservationRecorder recorder) {
+        this.toolObservationRecorder = recorder;
+    }
+
+    /** 使用生产快照实现创建工具生命周期服务。 */
     @Autowired
     public ToolExecutionLifecycleService(ConversationMapper conversationMapper,
         DatabaseOperationExecutor databaseOperationExecutor, TransactionTemplate transactionTemplate,
-        ToolResultFormatter toolResultFormatter, ToolResultSnapshotStore snapshotStore,
-        ToolCallProperties toolCallProperties, Clock clock) {
+        ToolResultFormatter toolResultFormatter, ToolResultSnapshotStore snapshotStore, Clock clock) {
         this.conversationMapper = conversationMapper;
         this.databaseOperationExecutor = databaseOperationExecutor;
         this.transactionTemplate = transactionTemplate;
         this.toolResultFormatter = toolResultFormatter;
         this.snapshotStore = snapshotStore;
-        this.toolCallProperties = toolCallProperties;
         this.clock = clock;
     }
 
     /** 兼容自定义快照存储的测试构造方式，并统一使用 UTC 系统时钟。 */
     public ToolExecutionLifecycleService(ConversationMapper conversationMapper,
         DatabaseOperationExecutor databaseOperationExecutor, TransactionTemplate transactionTemplate,
-        ToolResultFormatter toolResultFormatter, ToolResultSnapshotStore snapshotStore,
-        ToolCallProperties toolCallProperties) {
+        ToolResultFormatter toolResultFormatter, ToolResultSnapshotStore snapshotStore) {
         this(conversationMapper, databaseOperationExecutor, transactionTemplate, toolResultFormatter,
-            snapshotStore, toolCallProperties, Clock.systemUTC());
+            snapshotStore, Clock.systemUTC());
     }
 
     /** 使用默认快照存储实现创建测试服务，保持现有单元测试构造方式。 */
@@ -86,7 +90,7 @@ public class ToolExecutionLifecycleService {
         DatabaseOperationExecutor databaseOperationExecutor, TransactionTemplate transactionTemplate,
         ToolResultFormatter toolResultFormatter) {
         this(conversationMapper, databaseOperationExecutor, transactionTemplate, toolResultFormatter,
-            new DefaultToolResultSnapshotStore(), new ToolCallProperties(), Clock.systemUTC());
+            new DefaultToolResultSnapshotStore(), Clock.systemUTC());
     }
 
     /** 在工具执行前记录完整批次，保证每个模型调用都有可追踪的生命周期起点。 */
@@ -110,6 +114,20 @@ public class ToolExecutionLifecycleService {
         databaseOperationExecutor.execute(() -> {
             transactionTemplate.executeWithoutResult(status ->
                 createPendingExecutionsInTransaction(taskId, executorId, executionVersion, executions));
+            return true;
+        });
+    }
+
+    /** 1、校验执行权并写 PENDING；2、同事务保存批次及成员；3、提交后才允许执行工具。 */
+    public void createPendingExecutionsWithBatch(String taskId, String executorId, long executionVersion,
+        int batchNo, Instant plannedAt, List<PreparedToolExecution> executions) {
+        databaseOperationExecutor.execute(() -> {
+            transactionTemplate.executeWithoutResult(status -> {
+                createPendingExecutionsInTransaction(taskId, executorId, executionVersion, executions);
+                if (toolObservationRecorder != null) {
+                    toolObservationRecorder.planInTransaction(taskId, batchNo, plannedAt, executions);
+                }
+            });
             return true;
         });
     }
@@ -163,7 +181,7 @@ public class ToolExecutionLifecycleService {
         });
     }
 
-    /** 保存工具终态并返回大结果快照 key，供模型预览附带只读回读入口。 */
+    /** 保存工具终态并返回结果快照 key，保证后续上下文压缩仍可回读原文。 */
     public String completeExecutionAndGetSnapshotKey(String taskId, String executorId, long executionVersion,
         ToolExecutionResult result) {
         AtomicReference<String> snapshotKey = new AtomicReference<>();
@@ -193,12 +211,16 @@ public class ToolExecutionLifecycleService {
     private void markRunningInTransaction(String taskId, String executorId, long executionVersion, String toolCallId) {
         AgentTaskEntity task = executorId == null ? legacyTask(taskId)
             : lockAndValidateTask(taskId, executorId, executionVersion);
-        int changed = conversationMapper.markToolExecutionRunning(taskId, toolCallId, clock.instant());
+        Instant startedAt = clock.instant();
+        int changed = conversationMapper.markToolExecutionRunning(taskId, toolCallId, startedAt);
         if (changed != 1) {
             throw AgentException.conflict("工具执行状态已经变化，拒绝重复执行");
         }
         persistEvent(task, event(taskId, task.getProblemId(), AgentEventType.TOOL_STARTED,
             null, "{\"toolCallId\":\"" + toolCallId + "\"}"), executorId, executionVersion);
+        if (toolObservationRecorder != null) {
+            toolObservationRecorder.runningInTransaction(taskId, toolCallId, startedAt);
+        }
     }
 
     /** 在已有事务中保存工具终态；迟到结果只记录日志，不覆盖已收敛状态。 */
@@ -223,6 +245,7 @@ public class ToolExecutionLifecycleService {
                     // 任务收尾可能遇到执行过程未成功写入 PENDING 的异常，
                     // 补写完整终态记录。
                     conversationMapper.insertToolExecution(entity);
+                    observeTerminalInTransaction(task.getId());
                 }
                 return completion.snapshotKey();
             }
@@ -234,6 +257,7 @@ public class ToolExecutionLifecycleService {
             persistEvent(task, event(task.getId(), task.getProblemId(), eventType(result), null,
                 "{\"toolCallId\":\"" + result.getToolCallId() + "\"}"), executorId, executionVersion);
         }
+        observeTerminalInTransaction(task.getId());
         return completion.snapshotKey();
     }
 
@@ -256,6 +280,14 @@ public class ToolExecutionLifecycleService {
         conversationMapper.completeRunningToolExecutions(taskId,
             ToolExecutionLifecycleStatus.UNKNOWN.name(), ToolErrorType.UNKNOWN.name(),
             "工具已进入执行阶段，但任务结束时无法确认远端最终结果", now);
+        observeTerminalInTransaction(taskId);
+    }
+
+    /** 生命周期提交后才更新观测，不允许事务回滚产生假的全部终态端点。 */
+    private void observeTerminalInTransaction(String taskId) {
+        if (toolObservationRecorder != null) {
+            toolObservationRecorder.terminalInTransaction(taskId);
+        }
     }
 
     /**
@@ -268,6 +300,7 @@ public class ToolExecutionLifecycleService {
         entity.setTaskId(task.getId());
         entity.setProblemId(task.getProblemId());
         entity.setToolCallId(execution.toolCall().id());
+        entity.setIdempotencyKey(ToolIdempotencyKeyGenerator.generate(task.getId(), execution.toolCall().id()));
         entity.setToolName(execution.toolCall().name());
         entity.setArgumentsJson(normalizeArguments(execution.argumentsJson()));
         entity.setRequestedSchemaHash(execution.schemaHash());
@@ -285,13 +318,15 @@ public class ToolExecutionLifecycleService {
         entity.setTaskId(task.getId());
         entity.setProblemId(task.getProblemId());
         entity.setToolCallId(result.getToolCallId());
+        entity.setIdempotencyKey(ToolIdempotencyKeyGenerator.generate(task.getId(), result.getToolCallId()));
         entity.setToolName(result.getToolName());
         entity.setArgumentsJson(result.getArgumentsJson());
-        entity.setResultSentToModel(toolResultFormatter.formatForModel(result));
         String rawResult = result.getResult() == null ? "null" : result.getResult().toString();
         entity.setResultHash(sha256(rawResult));
         entity.setResultSize((long) rawResult.getBytes(StandardCharsets.UTF_8).length);
-        String snapshotKey = saveLargeResultSnapshot(task.getId(), result, rawResult, entity.getResultHash());
+        String snapshotKey = saveResultSnapshot(task.getId(), result, rawResult, entity.getResultHash());
+        ToolExecutionResult modelResult = snapshotKey == null ? result : result.withSnapshotKey(snapshotKey);
+        entity.setResultSentToModel(toolResultFormatter.formatForModel(modelResult));
         entity.setResultPath(snapshotKey);
         entity.setQueryTimezone(task.getQueryTimezone());
         entity.setQueryStartAt(task.getQueryStartAt());
@@ -310,13 +345,12 @@ public class ToolExecutionLifecycleService {
         return new ToolExecutionCompletion(entity, snapshotKey);
     }
 
-    /** 大结果只预留外部存储位置 */
-    private String saveLargeResultSnapshot(String taskId, ToolExecutionResult result, String rawResult,
+    /**
+     * 保存每个工具调用终态的完整快照。结果大小只决定模型看到完整正文还是预览，
+     * 不再决定是否外置；失败结果也保存终态元数据，保证每次调用都有统一快照引用。
+     */
+    private String saveResultSnapshot(String taskId, ToolExecutionResult result, String rawResult,
         String contentHash) {
-        if (result.getResult() == null
-            || rawResult.codePointCount(0, rawResult.length()) <= toolCallProperties.getMaxResultCharacters()) {
-            return null;
-        }
         long sizeBytes = rawResult.getBytes(StandardCharsets.UTF_8).length;
         ToolResultSnapshot snapshot = new ToolResultSnapshot(taskId, result, rawResult, contentHash, sizeBytes);
         ToolResultSnapshotReference reference = snapshotStore.save(snapshot);

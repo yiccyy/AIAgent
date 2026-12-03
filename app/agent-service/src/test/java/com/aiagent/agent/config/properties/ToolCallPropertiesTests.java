@@ -24,6 +24,7 @@ class ToolCallPropertiesTests {
         assertThat(validator.validate(properties)).isEmpty();
         assertThat(properties.getRetryInterval()).isEqualTo(Duration.ofMillis(300));
         assertThat(properties.getMaxResultCharacters()).isEqualTo(4096);
+        assertThat(properties.getMaxRawResultBytes()).isEqualTo(1048576);
         assertThat(properties.getMaxToolResultTokensPerRequest()).isEqualTo(8192);
         assertThat(properties.getMaxErrorMessageCharacters()).isEqualTo(2048);
     }

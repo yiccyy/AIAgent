@@ -1,0 +1,81 @@
+{
+  "task": {
+    "id": "ea695795-77a5-4eec-9449-a7c08937a28d",
+    "status": "COMPLETED",
+    "outcome": null,
+    "mode": "PROBLEM",
+    "currentStage": null,
+    "modelRequestCount": 55,
+    "promptHash": "fc66f021c67d064c1490a12b5a4d4d2f5167ca692a16ca12f1f3a4cda29a6fa9",
+    "errorClass": null,
+    "startedAt": "2026-11-22T10:00:00Z",
+    "completedAt": "2026-11-22T10:00:10Z",
+    "durationMs": 10000.0,
+    "firstAnswerMs": null,
+    "firstAnswerAt": null,
+    "totalTokens": null,
+    "unknownUsageCount": 56,
+    "toolCallCount": 0
+  },
+  "asOf": "2026-11-23T07:32:02.966628Z",
+  "toolSummary": {
+    "callCount": 0,
+    "succeededCount": 0,
+    "nonSuccessCount": 0,
+    "executionSuccessRate": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:02.969591Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    }
+  },
+  "compression": {
+    "state": "OK",
+    "triggerCount": 1,
+    "completedCount": 1,
+    "activeCount": 0,
+    "totalDurationMs": 1500,
+    "durationRatio": {
+      "value": 0.15,
+      "unit": "ratio",
+      "state": "OK",
+      "sampleCount": 1,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:02.975377Z",
+      "numerator": 1500,
+      "denominator": 10000.0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "missingCount": 0,
+    "firstNodeId": "stage:244a8a00-06bf-4102-bec6-80afb8c677e7"
+  },
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "PARTIAL",
+      "checkedAt": "2026-11-23T07:32:02.966628Z",
+      "watermark": null
+    },
+    {
+      "source": "TOOL_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.966628Z",
+      "watermark": null
+    },
+    {
+      "source": "STAGE_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.966628Z",
+      "watermark": null
+    }
+  ]
+}

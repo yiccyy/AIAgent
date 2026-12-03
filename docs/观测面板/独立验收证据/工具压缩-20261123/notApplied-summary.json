@@ -1,0 +1,81 @@
+{
+  "task": {
+    "id": "28d70ed6-b759-4e2e-bcaf-e02e94738903",
+    "status": "COMPLETED",
+    "outcome": null,
+    "mode": "KNOWLEDGE",
+    "currentStage": null,
+    "modelRequestCount": 2,
+    "promptHash": "e26ee090a919cf223924bd831ce886e8ba4cafe9ec9388bc4461ed8f54c3edb5",
+    "errorClass": null,
+    "startedAt": "2026-11-23T07:09:20.171919Z",
+    "completedAt": "2026-11-23T07:09:30.171919Z",
+    "durationMs": 10000.0,
+    "firstAnswerMs": null,
+    "firstAnswerAt": null,
+    "totalTokens": null,
+    "unknownUsageCount": 0,
+    "toolCallCount": 0
+  },
+  "asOf": "2026-11-23T07:32:01.748588Z",
+  "toolSummary": {
+    "callCount": 0,
+    "succeededCount": 0,
+    "nonSuccessCount": 0,
+    "executionSuccessRate": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.750841Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    }
+  },
+  "compression": {
+    "state": "NOT_APPLICABLE",
+    "triggerCount": 0,
+    "completedCount": 0,
+    "activeCount": 0,
+    "totalDurationMs": null,
+    "durationRatio": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NOT_APPLICABLE",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.754375Z",
+      "numerator": null,
+      "denominator": 10000.0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "missingCount": 0,
+    "firstNodeId": null
+  },
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.748588Z",
+      "watermark": null
+    },
+    {
+      "source": "TOOL_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.748588Z",
+      "watermark": null
+    },
+    {
+      "source": "STAGE_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.748588Z",
+      "watermark": null
+    }
+  ]
+}

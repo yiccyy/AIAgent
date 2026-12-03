@@ -1,0 +1,81 @@
+{
+  "task": {
+    "id": "3774033d-1f9e-4546-82dd-118844297d13",
+    "status": "RUNNING",
+    "outcome": null,
+    "mode": "KNOWLEDGE",
+    "currentStage": null,
+    "modelRequestCount": 2,
+    "promptHash": "553a126f65d800f62acfbcb304c07aea29b1b0c4ab19f07b56a97032e6af5398",
+    "errorClass": null,
+    "startedAt": "2026-11-23T07:09:20.171919Z",
+    "completedAt": null,
+    "durationMs": null,
+    "firstAnswerMs": null,
+    "firstAnswerAt": null,
+    "totalTokens": null,
+    "unknownUsageCount": 0,
+    "toolCallCount": 0
+  },
+  "asOf": "2026-11-23T07:32:01.996204Z",
+  "toolSummary": {
+    "callCount": 0,
+    "succeededCount": 0,
+    "nonSuccessCount": 0,
+    "executionSuccessRate": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.998341Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    }
+  },
+  "compression": {
+    "state": "PARTIAL",
+    "triggerCount": 2,
+    "completedCount": 1,
+    "activeCount": 1,
+    "totalDurationMs": 500,
+    "durationRatio": {
+      "value": null,
+      "unit": "ratio",
+      "state": "PARTIAL",
+      "sampleCount": 0,
+      "missingCount": 1,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:02.002891Z",
+      "numerator": 500,
+      "denominator": null,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "missingCount": 0,
+    "firstNodeId": "stage:effcbbf2-939e-4ec4-b78e-53672d814084"
+  },
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.996204Z",
+      "watermark": null
+    },
+    {
+      "source": "TOOL_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.996204Z",
+      "watermark": null
+    },
+    {
+      "source": "STAGE_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.996204Z",
+      "watermark": null
+    }
+  ]
+}

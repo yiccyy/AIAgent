@@ -33,7 +33,7 @@ class ModelContextBudgetServiceTests {
             LlmMessage.user("当前问题"),
             LlmMessage.tool(List.of(new ToolResult("old-call", "old-tool",
                 "{\"status\":\"SUCCESS\",\"evidenceIds\":[7],\"result\":{\"content\":\""
-                    + "x".repeat(3000) + "\"}}"))),
+                    + "x".repeat(3000) + "\"}}", "snapshot-old"))),
             LlmMessage.tool(List.of(new ToolResult("new-call", "new-tool", "最新结果")))
         ));
         ModelContextBudgetService service = new ModelContextBudgetService(new ContextTokenEstimator(), properties,
@@ -42,7 +42,8 @@ class ModelContextBudgetServiceTests {
         LlmRequest request = service.prepareRequest(context, List.of(), ThinkingMode.FAST);
 
         assertThat(request.messages().get(2).toolResults().get(0).content())
-            .contains("REFERENCE_ONLY", "OLD_TOOL_RESULT_COMPACTED", "evidenceIds");
+            .contains("REFERENCE_ONLY", "OLD_TOOL_RESULT_COMPACTED", "evidenceIds",
+                "snapshot-old", "readToolResultSnapshot");
         assertThat(request.messages().get(3).toolResults().get(0).content()).isEqualTo("最新结果");
         assertThat(request.messages().get(2).toolResults().get(0).toolCallId()).isEqualTo("old-call");
         assertThat(context.getMessages().get(2).toolResults().get(0).content()).contains("x".repeat(3000));

@@ -45,7 +45,8 @@ class TaskLoggingTests {
         when(mapper.lockTask(task.getId())).thenReturn(task);
         when(mapper.completeTask(any(), any(), anyInt(), any(), any(), any(), any(), any())).thenReturn(1);
         service = new AgentTaskPersistenceService(mapper, executor, transaction, new AgentPromptProperties(),
-            new AgentTaskProperties(), mock(ToolExecutionLifecycleService.class), Clock.systemUTC());
+            new AgentTaskProperties(), mock(ToolExecutionLifecycleService.class), Clock.systemDefaultZone(),
+            mock(com.aiagent.agent.conversation.service.ConversationEventPersistenceService.class));
     }
 
     @Test

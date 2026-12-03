@@ -1,0 +1,6 @@
+{
+  "at": "2026-11-23T07:32:02.640304Z",
+  "requestId": "ff41abaf-7331-416b-9625-8c3c4e8e650c",
+  "message": "实际执行筛选必须为true或false",
+  "code": "OBS_INVALID_REQUEST"
+}

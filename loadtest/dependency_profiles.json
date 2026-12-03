@@ -1,0 +1,20 @@
+{
+  "version": "loadtest-v1",
+  "status": "规格已准备；HTTP 模型回放器与延迟/故障注入器由执行窗口实现并验收，当前文件本身不会注入延迟。",
+  "profiles": [
+    {"name": "fast", "purpose": "快速依赖条件下的 Harness 上界实验", "model_first_chunk_ms": 100, "model_chunk_interval_ms": 20, "model_text_chunks": 50, "tool_delay_ms": 20, "claim": "不代表真实生产容量"},
+    {"name": "normal", "purpose": "模型等待与常见工具等待的敏感性实验", "model_first_chunk_ms": 1000, "model_chunk_interval_ms": 50, "model_text_chunks": 80, "tool_delay_ms": 200, "claim": "候选参数，必须由真实低并发样本校准"},
+    {"name": "slow", "purpose": "长等待、在途任务与 SSE 资源占用实验", "model_first_chunk_ms": 5000, "model_chunk_interval_ms": 100, "model_text_chunks": 150, "tool_delay_ms": 2000, "claim": "敏感性实验，不是供应商延迟承诺"}
+  ],
+  "tool_batch_widths": [1, 2, 4],
+  "tool_result_body_bytes": [4096, 65536, 262144, 983040, 1048576, 1048577],
+  "faults": ["one_tool_failure_in_batch", "one_tool_timeout_in_batch", "tool_pool_rejection", "model_http_429", "model_http_5xx", "model_stream_disconnect", "sse_slow_reader", "sse_disconnect_and_resume", "cancel_during_tool", "agent_restart_during_task", "redis_unavailable"],
+  "replay_rules": [
+    "替换模型 HTTP 地址，保留真实模型适配器、Agent Loop、MCP 传输和工具执行。",
+    "每轮根据请求中的 messages、tool_call_id 和本轮允许的 tools 响应，不能依赖全局递增轮数；并发任务不能串线。",
+    "工具名从当前请求中读取，兼容 ToolNameMapping；不能要求 Harness 执行未公开的工具。",
+    "必须覆盖普通流式回答、tool_calls 分片、同轮多工具、内部结束协议，以及标题和摘要的非流式调用。",
+    "真实 MCP 和 RAG 优先使用；如用回放替换 RAG、Embedding、Rerank 或代码平台，逐个列出替换边界和延迟。",
+    "MCP 层仍须完成 initialize、tools/list、tools/call 和协议错误处理；不能绕过 HTTP 直接调用 Java 方法宣称端到端容量。"
+  ]
+}

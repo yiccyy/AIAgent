@@ -1,0 +1,75 @@
+spring:
+  application:
+    name: sandbox-service
+  profiles:
+    # 本地直接运行主类时默认验证 kind；生产环境必须显式指定自己的 Profile。
+    default: kubernetes-local
+  datasource:
+    # 本地复用开发 MySQL；生产环境应为沙箱服务提供独立数据库和最小权限账号。
+    url: jdbc:mysql://localhost:13306/aiagent?serverTimezone=UTC
+    username: aiagent
+    password: aiagent
+    hikari:
+      maximum-pool-size: 6
+  sql:
+    init:
+      # 当前仓库没有统一迁移工具，启动时使用幂等 DDL 保证本地环境可直接运行。
+      mode: always
+
+server:
+  port: 8300
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+
+app:
+  api-security:
+    # 本地直接运行主类时使用测试令牌；生产环境必须通过同名环境变量覆盖。
+    auth-token: ${SANDBOX_SERVICE_TOKEN:local-sandbox-test-token}
+  sandbox-worker:
+    # 本地 Docker 并发预算为 2；生产值需按节点 CPU、内存和下游总容量重新推导。
+    worker-count: 2
+    scan-interval: 200ms
+    lease-duration: 10s
+    heartbeat-interval: 2s
+    shutdown-timeout: 30s
+  sandbox-runtime:
+    # 本地默认直接使用 Docker；验证 K8s 时设置 SANDBOX_RUNTIME_TYPE=kubernetes。
+    type: ${SANDBOX_RUNTIME_TYPE:docker}
+  execution-limit:
+    # Docker 与 K8s 使用同一组单任务资源边界，避免切换运行时后策略漂移。
+    memory-limit-bytes: 134217728
+    cpu-limit: 0.5
+    process-limit: 64
+    temporary-directory-bytes: 16777216
+    maximum-output-bytes: 65536
+    maximum-source-bytes: 32768
+    maximum-timeout-seconds: 30
+  docker-runtime:
+    command: docker
+    # 固定镜像摘要，避免同一标签后续漂移到未经验证的运行时内容。
+    python-image: python:3.12-alpine@sha256:4c47124a8391cb7a9f571164147d154777cf012a4ece5f86097130d7a4478111
+    # 每个任务只挂载自己的只读脚本文件，禁止把项目目录或共享目录挂入沙箱。
+    work-directory: ${java.io.tmpdir}/aiagent-sandbox-work
+    # 生产可配置 runsc 或 kata 等更强隔离运行时；Docker Desktop 本地演示保持为空。
+    runtime-name: ''
+    command-timeout: 15s
+    availability-check-interval: 5s
+  kubernetes-runtime:
+    namespace: ${SANDBOX_KUBERNETES_NAMESPACE:aiagent-sandbox}
+    runner-image: ${SANDBOX_RUNNER_IMAGE:aiagent/sandbox-python-runner:local}
+    image-pull-policy: ${SANDBOX_IMAGE_PULL_POLICY:IfNotPresent}
+    allow-mutable-runner-image: false
+    allow-standard-runtime: false
+    # 公司集群应由运维注入 gVisor/Kata RuntimeClass；kind 本地流程验证保持为空。
+    runtime-class-name: ${SANDBOX_RUNTIME_CLASS_NAME:}
+    # 无节点限制时使用配置类中的空 Map，避免空 YAML 对象被绑定为字符串。
+    poll-interval: 200ms
+    availability-check-interval: 5s
+    # 脚本自身仍按用户时限终止；额外时间只用于 Pod 调度和结构化结果回收。
+    control-grace-period: 15s
+    # 正常路径立即清理，TTL 只覆盖控制服务长时间不可用造成的遗留资源。
+    safety-cleanup-seconds: 86400

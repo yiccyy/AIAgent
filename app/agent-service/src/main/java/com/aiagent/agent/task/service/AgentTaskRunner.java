@@ -15,6 +15,7 @@ import com.aiagent.agent.core.AgentLoopService;
 import com.aiagent.agent.model.AgentExecutionContext;
 import com.aiagent.agent.observability.HarnessLog;
 import com.aiagent.agent.observability.HarnessObserved;
+import com.aiagent.agent.observability.TaskFirstTokenMetrics;
 import com.aiagent.agent.task.entity.AgentTaskEntity;
 import com.aiagent.agent.task.enums.TaskStatus;
 import com.aiagent.agent.task.event.AgentTaskEvent;
@@ -57,8 +58,6 @@ public class AgentTaskRunner {
     private final AgentTaskQueryService taskQueryService;
     private final AgentTaskPersistenceService taskPersistenceService;
     private final AgentExecutionContextBuilder contextBuilder;
-    private final ConversationTaskLockService conversationTaskLockService;
-    private final TaskCancellationService taskCancellationService;
     private final TaskEventService taskEventService;
     private final ConversationCacheService conversationCacheService;
     private final ConversationEventAppendService conversationEventAppendService;
@@ -67,6 +66,7 @@ public class AgentTaskRunner {
     private final AgentLoopService agentLoopService;
     private final TaskHeartbeatService taskHeartbeatService;
     private final TaskFailureAnswerService taskFailureAnswerService;
+    private final TaskFirstTokenMetrics taskFirstTokenMetrics;
 
     /**
      * 执行一项任务，是任务执行线程的主入口。
@@ -76,7 +76,7 @@ public class AgentTaskRunner {
      * <p>模型和工具调用发生在各自专用线程池，数据库事务只包围本地数据库写入。</p>
      */
     @HarnessObserved(event = "TASK_RUN")
-    public void runTask(UserRequestContext userContext, TaskStartResult taskStartResult, String lockToken) {
+    public void runTask(UserRequestContext userContext, TaskStartResult taskStartResult) {
         TaskExecutionState state = new TaskExecutionState();
         try {
             if (!taskPersistenceService.tryGetTaskExecutionPermission(taskStartResult.task().getId(), EXECUTOR_ID)) {
@@ -87,9 +87,8 @@ public class AgentTaskRunner {
                 .field("conversationId", taskStartResult.task().getConversationId())
                 .field("executorId", EXECUTOR_ID)
                 .field("executionVersion", taskStartResult.task().getExecutionVersion()).info();
-            state.heartbeatHandle = taskHeartbeatService.start(userContext, taskStartResult.task().getId(),
-                taskStartResult.task().getConversationId(), lockToken, EXECUTOR_ID,
-                taskStartResult.task().getExecutionVersion());
+            state.heartbeatHandle = taskHeartbeatService.start(taskStartResult.task().getId(),
+                EXECUTOR_ID, taskStartResult.task().getExecutionVersion());
             appendInitialUserEventToCache(userContext, taskStartResult);
             AgentExecutionContext context = contextBuilder.buildContext(userContext, taskStartResult);
             state.context = context;
@@ -102,14 +101,21 @@ public class AgentTaskRunner {
         } catch (Throwable exception) {
             handleUnexpectedTaskFailure(userContext, taskStartResult, state, exception);
         } finally {
+            // 任务生成结束仅补充分类，首段测量交给实际SSE投递端收口，避免抢先清理。
+            taskFirstTokenMetrics.generationFinished(taskStartResult.task().getId(), state.terminalEvent);
             closeHeartbeat(state);
-            releaseTaskLock(userContext, taskStartResult, lockToken);
             refreshSummaryAfterTask(userContext, taskStartResult, state);
         }
     }
 
-    /** 保存单条事件；终态先提交任务结果，再发布结束通知，
-     * 避免客户端先看到未落库的任务状态。 */
+    /**
+     * 保存单条任务事件，并在任务结束时收敛 TTFT 观测。
+     *
+     * <p>执行步骤：1、累积回答并按需保存；2、非终态事件直接可靠发布；
+     * 3、终态先提交任务结果再发布；4、保存终态分类供统一观测收敛。</p>
+     *
+     * <p>为什么终态先落库：避免客户端先看到数据库中尚不存在的结束状态。</p>
+     */
     private void saveAndPublishEvent(UserRequestContext userContext, TaskStartResult taskStartResult,
         TaskExecutionState state, AgentTaskEvent event) {
         if (event.getType() == AgentTaskEventType.CONTENT_DELTA && event.getContent() != null) {
@@ -123,6 +129,7 @@ public class AgentTaskRunner {
                 state.context.getExecutionVersion(), event);
             return;
         }
+        state.terminalEvent = event;
         state.finished.set(true);
         TaskResult taskResult = buildTaskResult(state, event);
         if (!taskPersistenceService.finishTask(taskStartResult, taskResult)) {
@@ -163,8 +170,7 @@ public class AgentTaskRunner {
 
     /** 只在模型轮次之间检查取消和租约失效，避免在事务或外部工具调用中强行中断。 */
     private boolean shouldStopTask(String taskId, TaskExecutionState state) {
-        if (taskCancellationService.isCancellationRequested(taskId)
-            || taskQueryService.isCancellationRequested(taskId)) {
+        if (taskQueryService.isCancellationRequested(taskId)) {
             state.stopReason.compareAndSet(null, StopReason.CANCELLED);
             return true;
         }
@@ -196,10 +202,22 @@ public class AgentTaskRunner {
         if (state.resultSaved.get()) {
             return;
         }
-        log.error("任务执行发生未处理异常，taskId={}", taskStartResult.task().getId(), exception);
-        HarnessLog.event("TASK_EXECUTION_FAILED", taskStartResult.task().getId())
-            .field("exceptionType", exception.getClass().getSimpleName()).error();
-        AgentTaskEvent failed = buildFailureEvent(taskStartResult.task().getId(), exception, state.context);
+        String taskId = taskStartResult.task().getId();
+        boolean cancellationRequested = isCancellationRequestedSafely(taskId);
+        AgentTaskEvent failed;
+        if (cancellationRequested) {
+            // 取消请求可能在模型调用进行中到达，随后追加事件会因执行权失效抛错，必须归类为取消而不是系统失败。
+            state.stopReason.compareAndSet(null, StopReason.CANCELLED);
+            failed = AgentTaskEvent.taskFailed(taskId, "TASK_CANCELLED", "任务已取消",
+                taskElapsedMillis(taskStartResult.task()));
+            log.info("任务在模型调用返回前收到取消请求，按取消终态收敛，taskId={}", taskId);
+        } else {
+            log.error("任务执行发生未处理异常，taskId={}", taskId, exception);
+            HarnessLog.event("TASK_EXECUTION_FAILED", taskId)
+                .field("exceptionType", exception.getClass().getSimpleName()).error();
+            failed = buildFailureEvent(taskId, exception, state.context);
+        }
+        state.terminalEvent = failed;
         try {
             if (state.context == null) {
                 boolean saved = taskPersistenceService.finishTask(taskStartResult, buildTaskResult(state, failed));
@@ -216,6 +234,16 @@ public class AgentTaskRunner {
             log.error("任务失败结果保存异常，taskId={}", taskStartResult.task().getId(), persistException);
             HarnessLog.event("TASK_RESULT_SAVE_FAILED", taskStartResult.task().getId())
                 .field("exceptionType", persistException.getClass().getSimpleName()).error();
+        }
+    }
+
+    /** 查询取消标记失败时保留原始异常路径，避免错误查询再次遮蔽任务终态收敛。 */
+    private boolean isCancellationRequestedSafely(String taskId) {
+        try {
+            return taskQueryService.isCancellationRequested(taskId);
+        } catch (Throwable queryException) {
+            log.warn("查询任务取消标记失败，继续按原始异常处理，taskId={}", taskId, queryException);
+            return false;
         }
     }
 
@@ -244,6 +272,10 @@ public class AgentTaskRunner {
     /** 任务终态和会话锁都处理完成后再刷新摘要，避免摘要模型调用延长会话锁占用。 */
     private void refreshSummaryAfterTask(UserRequestContext userContext, TaskStartResult taskStartResult,
         TaskExecutionState state) {
+        // 问题模式已在压缩成功时保存完整历史，不能在任务结束后再走另一套摘要刷新。
+        if (taskStartResult.task().getProblemId() != null) {
+            return;
+        }
         if (!state.summaryRefreshNeeded
             && (state.context == null || !state.context.isToolSummaryRefreshNeeded())) {
             return;
@@ -272,17 +304,6 @@ public class AgentTaskRunner {
         }
     }
 
-    /** 释放会话锁，释放失败不能覆盖已经保存的任务结果。 */
-    private void releaseTaskLock(UserRequestContext userContext, TaskStartResult taskStartResult,
-        String lockToken) {
-        try {
-            conversationTaskLockService.releaseTaskLock(userContext,
-                taskStartResult.task().getConversationId(), lockToken);
-        } catch (Throwable exception) {
-            log.error("释放会话任务锁失败，taskId={}", taskStartResult.task().getId(), exception);
-        }
-    }
-
     /** 判断是否需要保存部分回答，降低长回答频繁写库成本并保留断线恢复能力。 */
     private boolean shouldSavePartialAnswer(TaskExecutionState state) {
         return state.content.length() - state.lastSavedAnswerLength >= PARTIAL_ANSWER_SAVE_INTERVAL;
@@ -304,6 +325,9 @@ public class AgentTaskRunner {
             : cancelled ? TaskStatus.CANCELLED.name()
             : interrupted ? TaskStatus.INTERRUPTED.name() : TaskStatus.FAILED.name();
         String answer = event.getAnswer() == null ? state.content.toString() : event.getAnswer();
+        if (answer == null || answer.isBlank()) {
+            answer = taskFailureAnswerService.renderTaskStopped(state.context, event.getErrorMessage());
+        }
         int modelRequestCount = state.context == null ? 0 : state.context.getModelRequestCount();
         List<ToolExecutionResult> tools = state.context == null
             ? List.of() : state.context.getToolExecutions();
@@ -342,6 +366,7 @@ public class AgentTaskRunner {
         private AgentExecutionContext context;
         private int lastSavedAnswerLength;
         private TaskHeartbeatService.TaskHeartbeatHandle heartbeatHandle;
+        private AgentTaskEvent terminalEvent;
         private boolean summaryRefreshNeeded;
     }
 

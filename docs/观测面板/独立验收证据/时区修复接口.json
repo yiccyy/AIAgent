@@ -1,0 +1,24 @@
+{
+  "id": "batch:1",
+  "kind": "BATCH",
+  "label": "工具批次",
+  "parentId": "model:1",
+  "modelRound": 1,
+  "batchNo": 1,
+  "toolCallId": null,
+  "status": "APPENDED",
+  "startedAt": null,
+  "completedAt": "2026-11-19T06:50:39.167306Z",
+  "durationMs": 211,
+  "errorClass": null,
+  "details": {
+    "source": "RECORDED",
+    "plannedAt": "2026-11-19T06:50:38.956389Z",
+    "plannedCount": 1,
+    "allTerminalAt": "2026-11-19T06:50:39.167306Z",
+    "barrierStatus": "APPENDED",
+    "terminalCount": 1,
+    "resultsAppendedAt": "2026-11-19T06:50:39.319931Z"
+  },
+  "missingFields": []
+}

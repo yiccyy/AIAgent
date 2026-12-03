@@ -19,6 +19,11 @@ public final class McpToolResultFactory {
         return envelope(ToolResultConstants.SUCCESS_NO_DATA, ToolResultConstants.NO_DATA, Map.of());
     }
 
+    /** 返回带查询元数据的无命中结果，便于模型调整关键词而不是重复相同搜索。 */
+    public static Map<String, Object> noData(Object result) {
+        return envelope(ToolResultConstants.SUCCESS_NO_DATA, ToolResultConstants.NO_DATA, result);
+    }
+
     private static Map<String, Object> envelope(String status, String description, Object result) {
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("status", status);

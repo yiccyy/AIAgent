@@ -10,7 +10,7 @@ management:
     web:
       exposure:
         # 管理端涉及知识库操作，默认仅保留健康检查和基础信息。
-        include: health,info
+        include: health,info,prometheus
 
 app:
   rag-service:

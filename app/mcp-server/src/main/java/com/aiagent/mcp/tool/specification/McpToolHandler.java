@@ -20,4 +20,12 @@ public interface McpToolHandler<T> {
 
     /** 执行工具业务并返回统一结果信封。 */
     Map<String, Object> execute(T request);
+
+    /**
+     * 执行需要 Harness 元数据的工具；普通工具默认忽略元数据并复用原入口。
+     * 这样幂等键等系统字段无需暴露给模型生成。
+     */
+    default Map<String, Object> execute(T request, Map<String, Object> metadata) {
+        return execute(request);
+    }
 }

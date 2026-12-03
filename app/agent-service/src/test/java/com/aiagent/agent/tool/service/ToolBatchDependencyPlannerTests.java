@@ -39,6 +39,38 @@ class ToolBatchDependencyPlannerTests {
     }
 
     @Test
+    void shouldWaitForReleaseBeforeSearchingCode() {
+        // 1、同批查询发布记录和搜索代码；2、规划依赖；3、验证搜索等待 commitId 返回。
+        List<ToolCallValidationResult> result = planner.plan(List.of(
+            ToolCallValidationResult.allowed(toolCall("call-release", "query_service_release_history")),
+            ToolCallValidationResult.allowed(toolCall("call-search", "search_code"))));
+
+        assertThat(result.get(0).isAllowed()).isTrue();
+        assertThat(result.get(1).rejectionType()).isEqualTo(ToolErrorType.DEPENDENCY_NOT_READY);
+    }
+
+    @Test
+    void shouldWaitForSearchBeforeReadingCodeFile() {
+        // 1、同批搜索和读取代码；2、规划依赖；3、验证读取等待真实文件路径返回。
+        List<ToolCallValidationResult> result = planner.plan(List.of(
+            ToolCallValidationResult.allowed(toolCall("call-search", "search_code")),
+            ToolCallValidationResult.allowed(toolCall("call-read", "read_code_file"))));
+
+        assertThat(result.get(0).isAllowed()).isTrue();
+        assertThat(result.get(1).rejectionType()).isEqualTo(ToolErrorType.DEPENDENCY_NOT_READY);
+    }
+
+    @Test
+    void shouldKeepCodeSearchIndependentFromUnrelatedQuery() {
+        // 代码搜索只依赖上一轮已取得的 commitId，不阻止本轮无数据依赖的其他查询并发。
+        List<ToolCallValidationResult> result = planner.plan(List.of(
+            ToolCallValidationResult.allowed(toolCall("call-search", "search_code")),
+            ToolCallValidationResult.allowed(toolCall("call-metric", "queryServiceMetrics"))));
+
+        assertThat(result).allMatch(ToolCallValidationResult::isAllowed);
+    }
+
+    @Test
     void shouldRejectMixedTerminalAndQueryTools() {
         // 1、同批提交任务结束工具和查询工具；2、规划结束屏障；
         // 3、验证整批都不会执行。

@@ -10,6 +10,7 @@ version = '0.1.0-SNAPSHOT'
 def applicationProjects = [
     project(':app:agent-service'),
     project(':app:mcp-server'),
+    project(':app:sandbox-service'),
     project(':app:rag-manager'),
     project(':app:rag-service')
 ]
@@ -35,6 +36,8 @@ configure(applicationProjects) {
 
         implementation 'org.springframework.boot:spring-boot-starter-actuator'
         implementation 'org.springframework.boot:spring-boot-starter-validation'
+        // 统一指标导出与认证，各服务仍保持独立进程和业务边界。
+        implementation project(':lib:observability')
 
         // annotationProcessor 不继承 implementation 的约束，需要单独导入 Boot BOM。
         annotationProcessor platform('org.springframework.boot:spring-boot-dependencies:4.1.0')

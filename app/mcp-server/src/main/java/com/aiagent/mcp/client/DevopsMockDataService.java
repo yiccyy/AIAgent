@@ -1,5 +1,6 @@
 package com.aiagent.mcp.client;
 
+import com.aiagent.mcp.mocklog.MockLogStore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -60,6 +61,13 @@ public class DevopsMockDataService {
     private final JsonNode moniHttpSeries;
     private final JsonNode paladinConfigs;
     private final Map<String, ArrayNode> scenarios;
+    private MockLogStore mockLogStore;
+
+    /** 可选接入独立高密度索引库；默认场景模板与生产平台客户端配置均保持原行为。 */
+    @Autowired(required = false)
+    public void setMockLogStore(MockLogStore mockLogStore) {
+        this.mockLogStore = mockLogStore;
+    }
 
     public DevopsMockDataService(ObjectMapper objectMapper) {
         this(objectMapper, Clock.systemUTC());
@@ -83,6 +91,9 @@ public class DevopsMockDataService {
     /** 查询与 Python EvaluationLogStore 兼容的日志响应，场景时间相对当前时间动态计算。 */
     public JsonNode queryLogs(String query, String appId, String fromTime, String toTime, String env,
         int page, int pageSize) {
+        if (mockLogStore != null) {
+            return mockLogStore.queryLogs(query, appId, fromTime, toTime, env, page, pageSize);
+        }
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDateTime start = parseMockTime(fromTime, now);
         LocalDateTime end = parseMockTime(toTime, now);
@@ -103,6 +114,9 @@ public class DevopsMockDataService {
     /** 查询唯一 trace_id，保持 Python 按时间倒序和 log.trace_id 字段的返回格式。 */
     public JsonNode queryTraceIds(String query, String appId, String fromTime, String toTime, String env,
         int page, int pageSize) {
+        if (mockLogStore != null) {
+            return mockLogStore.queryTraceIds(query, appId, fromTime, toTime, env, page, pageSize);
+        }
         JsonNode logResponse = queryLogs(query, appId, fromTime, toTime, env, 1, Integer.MAX_VALUE);
         ArrayNode traceIds = objectMapper.createArrayNode();
         Set<String> seen = new java.util.LinkedHashSet<>();
@@ -367,6 +381,9 @@ public class DevopsMockDataService {
     }
 
     private List<ObjectNode> traceLogs(String traceId) {
+        if (mockLogStore != null) {
+            return mockLogStore.traceLogs(traceId);
+        }
         return materializedLogs().stream().filter(log -> traceId.equals(log.path("trace_id").asText())).toList();
     }
 

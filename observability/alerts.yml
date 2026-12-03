@@ -1,0 +1,32 @@
+# 告警只表达部署级故障，不把终态完成率当作人工确认解决率。
+groups:
+  - name: aiagent-runtime
+    rules:
+      - alert: ServiceUnavailable
+        expr: up{job="aiagent"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "服务指标无法采集"
+          description: "检查服务运行状态、指标凭据与采集网络。"
+      - alert: ObservationWriteFailed
+        expr: increase(app_observation_write_failed_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "观测采集存在缺口"
+          description: "检查观测写入队列、数据库与容量，页面数值可能只覆盖部分调用。"
+      - alert: ObservationQueryRejected
+        expr: increase(app_observation_query_rejected_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "观测查询触发容量保护"
+      - alert: ToolQueueRejected
+        expr: sum by (service) (increase({__name__=~"app_tool_execution_.*_rejected_total"}[5m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "工具执行队列出现拒绝"

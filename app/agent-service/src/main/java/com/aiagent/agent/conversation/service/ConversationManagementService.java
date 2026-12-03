@@ -10,6 +10,7 @@ import com.aiagent.agent.conversation.api.UpdateConversationRequest;
 import com.aiagent.agent.conversation.entity.ConversationEntity;
 import com.aiagent.agent.conversation.enums.ConversationMode;
 import com.aiagent.agent.conversation.enums.ConversationStatus;
+import com.aiagent.agent.conversation.enums.ConversationTitleSource;
 import com.aiagent.agent.conversation.repository.ConversationMapper;
 
 import java.time.Clock;
@@ -43,6 +44,7 @@ public class ConversationManagementService {
             conversation.setTenantId(userContext.tenantId());
             conversation.setUserId(userContext.userId());
             conversation.setTitle(normalizeTitle(request == null ? null : request.title()));
+            conversation.setTitleSource(resolveInitialTitleSource(request == null ? null : request.title()));
             conversation.setStatus(ConversationStatus.ACTIVE.name());
             conversation.setMode(normalizeMode(request == null ? null : request.mode()));
             conversation.setNextSequence(1);
@@ -63,6 +65,7 @@ public class ConversationManagementService {
             conversation.setTenantId(userContext.tenantId());
             conversation.setUserId(userContext.userId());
             conversation.setTitle(normalizeTitle(request == null ? null : request.title()));
+            conversation.setTitleSource(resolveInitialTitleSource(request == null ? null : request.title()));
             conversation.setStatus(ConversationStatus.ACTIVE.name());
             conversation.setMode(normalizeMode(request == null ? null : request.mode()));
             conversation.setNextSequence(1);
@@ -202,6 +205,19 @@ public class ConversationManagementService {
     /** 1、空标题使用默认值；2、非空标题清理首尾空白。 */
     private String normalizeTitle(String title) {
         return title == null || title.isBlank() ? DEFAULT_TITLE : title.trim();
+    }
+
+    /** 空标题允许首轮自动生成，显式标题从创建开始就按用户标题保护。 */
+    private String resolveInitialTitleSource(String title) {
+        return title == null || title.isBlank()
+            ? ConversationTitleSource.DEFAULT.name() : ConversationTitleSource.USER.name();
+    }
+
+    /** 异步模型结果只覆盖首轮兜底标题，返回 false 表示标题来源已经变化。 */
+    public Mono<Boolean> updateGeneratedTitleReactive(UserRequestContext userContext,
+        String conversationId, String title) {
+        return databaseOperationExecutor.executeReactive(() -> conversationMapper.updateGeneratedTitle(
+            conversationId, userContext.tenantId(), userContext.userId(), title, clock.instant()) == 1);
     }
 
     /** 1、拒绝空白标题；2、返回清理后的标题。 */

@@ -1,0 +1,49 @@
+{
+  "cases": [
+    {
+      "case_id": "C-7Q2M9X4K",
+      "title": "新版播放页未展示",
+      "user_input": ["UAT 环境大约 22 分钟前请求了 /pgc/view/v2/app/season，但现在仍展示旧版播放页。",
+        "预期的新页面没有出现，测试人员提供 traceId=e86bda93-826c-d36f-d5fd-701a241bf033，麻烦帮忙看看。"],
+      "used_fact_ids": ["F1", "F2", "F3", "F4"]
+    },
+    {
+      "case_id": "C-3N8V5R1P",
+      "title": "播放页仍显示旧版本",
+      "user_input": ["UAT 环境大约 5 分钟前请求了 /pgc/view/v2/app/season，但页面仍是旧版播放页。",
+        "请求头 color=qn，traceId=8c2271a3-ef01-0547-d361-3d74c36b838c，请帮忙排查。"],
+      "used_fact_ids": ["F1", "F2", "F3", "F4", "F5"]
+    },
+    {
+      "case_id": "C-6K1T4W9H",
+      "title": "选择 1080 后仅展示 720",
+      "user_input": ["UAT 调用 /pgc/player/api/playurl 时请求 1080，但响应只展示 720。",
+        "ep_id=914100，traceId=9ce7593a-511f-64d6-32bf-5f00a9d06834，麻烦帮忙看看。"],
+      "used_fact_ids": ["F1", "F2", "F3", "F4", "F5"]
+    },
+    {
+      "case_id": "C-2F7J8L5S",
+      "title": "多个移动端未出现新版播放页",
+      "user_input": ["UAT 环境中，iOS 和 Android 都有人反馈新版播放页没有出现。",
+        "最早约 22 分钟前发现，麻烦帮忙看看还需要提供哪些信息。"],
+      "follow_up_inputs": ["补充一下，请求接口是 /pgc/view/v2/app/season，这次没有拿到 traceId。"],
+      "used_fact_ids": ["F1", "F2", "F3", "F4", "F5", "F6"]
+    },
+    {
+      "case_id": "C-9D4P1Y6B",
+      "title": "指定颜色请求仍展示旧版页面",
+      "user_input": ["UAT 环境约 5 分钟前测试时，页面仍展示旧版播放页。",
+        "测试人员确认请求 color=qn，麻烦帮忙看看。"],
+      "follow_up_inputs": ["补充信息：请求接口是 /pgc/view/v2/app/season，目前没有 traceId。"],
+      "used_fact_ids": ["F1", "F2", "F3", "F4", "F5", "F6"]
+    },
+    {
+      "case_id": "C-5R8C2M7A",
+      "title": "选择 1080 后只能看到 720",
+      "user_input": ["UAT 环境约 12 分钟前发现，用户选择 1080 但实际只能看到 720。",
+        "ep_id=914100，麻烦帮忙排查。"],
+      "follow_up_inputs": ["补充一下，请求接口是 /pgc/player/api/playurl，这次没有 traceId。"],
+      "used_fact_ids": ["F1", "F2", "F3", "F4", "F5", "F6"]
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "items": [
+    {
+      "id": "df2c9263-845a-4e35-baed-ecdd34199dd5",
+      "status": "COMPLETED",
+      "outcome": null,
+      "mode": "PROBLEM",
+      "currentStage": null,
+      "modelRequestCount": 1,
+      "promptHash": "b0c641659b5c2533675d05d63adf38272828f7780c3a1f4df89440d9383f2924",
+      "errorClass": null,
+      "startedAt": "2026-11-22T10:00:00Z",
+      "completedAt": "2026-11-22T10:00:10Z",
+      "durationMs": 10000.0,
+      "sortTime": "2026-11-22T10:00:00.501Z",
+      "matchedNodeId": "tool:fc93a8ca-7959-4719-a182-8c8e2ac990b9"
+    }
+  ],
+  "nextCursor": null,
+  "snapshotAt": "2026-11-23T07:32:03.184402Z",
+  "range": {
+    "executionOnly": true,
+    "toolName": "",
+    "mode": "ALL",
+    "timeField": "COMPLETED_AT",
+    "sourceStatus": "",
+    "source": "TOOL",
+    "to": "2026-11-22T11:00:00Z",
+    "from": "2026-11-22T10:00:00Z"
+  }
+}

@@ -38,7 +38,7 @@ public class ToolExecutionResult {
     private String schemaHash;
     /** 本次成功工具结果自动登记的证据主键。 */
     private final List<Long> evidenceIds;
-    /** 大结果快照的 KV key，仅在快照已经可回读时提供给模型。 */
+    /** 工具结果快照的 KV key，仅在快照已经可回读时提供给模型。 */
     private final String snapshotKey;
 
     /** 保存工具调用关联信息、统一状态和模型可见的安全内容。 */
@@ -114,7 +114,7 @@ public class ToolExecutionResult {
         return result;
     }
 
-    /** 绑定大结果快照 key，供模型决定是否调用只读回读工具。 */
+    /** 绑定工具结果快照 key，供模型决定是否调用只读回读工具。 */
     public ToolExecutionResult withSnapshotKey(String key) {
         ToolExecutionResult result = new ToolExecutionResult(toolCallId, toolName, status, description, this.result,
             errorType, retryable, attempts, argumentsJson, durationMillis, evidenceIds, key);
@@ -138,7 +138,7 @@ public class ToolExecutionResult {
         return switch (errorType) {
             case TOOL_NOT_FOUND, INVALID_ARGUMENTS, EXECUTION_REJECTED, CALL_LIMIT_EXCEEDED,
                 MODEL_RESPONSE_CALL_LIMIT_EXCEEDED, REPEATED_CALL_LIMIT_EXCEEDED, RATE_LIMITED,
-                PERMISSION_DENIED, DEPENDENCY_NOT_READY -> ToolResultStatus.REJECTED;
+                PERMISSION_DENIED, PERMISSION_CHECK_UNAVAILABLE, DEPENDENCY_NOT_READY -> ToolResultStatus.REJECTED;
             case TIMEOUT, TRANSPORT_UNCERTAIN, UNKNOWN -> ToolResultStatus.UNKNOWN;
             default -> ToolResultStatus.FAILED;
         };

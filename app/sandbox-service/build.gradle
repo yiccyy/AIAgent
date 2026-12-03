@@ -1,0 +1,19 @@
+dependencies {
+    // 沙箱控制接口使用同步 HTTP；真正的容器执行由独立工作线程承载。
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+
+    // 沙箱任务表既保存执行事实，也充当可恢复的数据库任务队列。
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    runtimeOnly 'com.mysql:mysql-connector-j'
+
+    // 通过正式 Kubernetes API 管理 Job、Pod 和 Secret，禁止依赖宿主机 kubectl 命令。
+    implementation platform('io.fabric8:kubernetes-client-bom:7.9.0')
+    implementation 'io.fabric8:kubernetes-client'
+
+    // Lombok 仅减少数据对象样板代码，执行流程保持显式实现。
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+
+    testRuntimeOnly 'com.h2database:h2'
+    testImplementation 'io.fabric8:kubernetes-server-mock'
+}

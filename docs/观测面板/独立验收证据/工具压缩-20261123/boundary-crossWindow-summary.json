@@ -1,0 +1,81 @@
+{
+  "task": {
+    "id": "df2c9263-845a-4e35-baed-ecdd34199dd5",
+    "status": "COMPLETED",
+    "outcome": null,
+    "mode": "PROBLEM",
+    "currentStage": null,
+    "modelRequestCount": 1,
+    "promptHash": "b0c641659b5c2533675d05d63adf38272828f7780c3a1f4df89440d9383f2924",
+    "errorClass": null,
+    "startedAt": "2026-11-22T10:00:00Z",
+    "completedAt": "2026-11-22T10:00:10Z",
+    "durationMs": 10000.0,
+    "firstAnswerMs": null,
+    "firstAnswerAt": null,
+    "totalTokens": null,
+    "unknownUsageCount": 0,
+    "toolCallCount": 1
+  },
+  "asOf": "2026-11-23T07:32:03.009290Z",
+  "toolSummary": {
+    "callCount": 1,
+    "succeededCount": 1,
+    "nonSuccessCount": 0,
+    "executionSuccessRate": {
+      "value": 1.0,
+      "unit": "ratio",
+      "state": "OK",
+      "sampleCount": 1,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:03.011444Z",
+      "numerator": 1,
+      "denominator": 1,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    }
+  },
+  "compression": {
+    "state": "NOT_COLLECTED",
+    "triggerCount": null,
+    "completedCount": 0,
+    "activeCount": 0,
+    "totalDurationMs": null,
+    "durationRatio": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NOT_COLLECTED",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:03.015104Z",
+      "numerator": null,
+      "denominator": 10000.0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "missingCount": 1,
+    "firstNodeId": null
+  },
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:03.009290Z",
+      "watermark": null
+    },
+    {
+      "source": "TOOL_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:03.009290Z",
+      "watermark": null
+    },
+    {
+      "source": "STAGE_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:03.009290Z",
+      "watermark": null
+    }
+  ]
+}

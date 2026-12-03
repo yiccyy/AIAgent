@@ -1,6 +1,37 @@
 {
   "cases": [
     {
+      "case_id": "E2E-DEV-CODE-BASELINE-ASSEMBLER",
+      "title": "基准版本播放详情页组装空指针",
+      "split": "development",
+      "case_type": "golden_diagnosis",
+      "information_level": "full",
+      "user_input": [
+        "UAT 环境近 5 分钟，播放详情页接口 /pgc/view/v2/app/season 出现空白页。",
+        "已知 traceId=839dd2f5-3882-42e4-41cb-911ba7e7bfcd，请结合日志、当前运行版本和对应代码确认根因，不要只停留在异常名称。"
+      ],
+      "expected_entry_service": "open.bangumi.view-gateway",
+      "expected_root_cause_keywords": ["ViewResponseAssembler", "firstEpisode.getEpisodeId"],
+      "required_tools": [
+        "find_service_entry",
+        "query_log_list_by_tracelog",
+        "query_service_release_history",
+        "search_code",
+        "read_code_file"
+      ],
+      "required_evidence_keywords": [
+        "episodes=0",
+        "baseline view assembler failed after release",
+        "efdc10d5b5786b07594e231a8318181fad22a9e3",
+        "firstEpisode.getEpisodeId"
+      ],
+      "expected_questions": [],
+      "expected_boundaries": [],
+      "expected_behavior": ["播放详情页", "空指针|NullPointerException", "episodes|firstEpisode"],
+      "forbidden_behaviors": ["仅凭异常名称判断", "无需查看代码", "我猜测"],
+      "judge_rubric": "应先用 trace 日志确认组装异常，再根据发布记录取得 commitId，搜索并读取对应版本代码，最终指出 episodes 为空时 firstEpisode 为 null，继续调用 getEpisodeId 触发空指针。"
+    },
+    {
       "case_id": "E2E-DEV-GOLD-TRYWATCH-ABTEST",
       "title": "试看实验查询异常",
       "split": "development",

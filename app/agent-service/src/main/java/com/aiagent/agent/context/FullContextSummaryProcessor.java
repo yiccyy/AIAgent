@@ -4,12 +4,13 @@ import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.llm.Llm;
 import com.aiagent.agent.llm.model.LlmMessage;
 import com.aiagent.agent.llm.model.LlmRequest;
+import com.aiagent.agent.llm.model.ModelCallScope;
 
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
-/** 在轮次折叠仍不足时生成结构化排障摘要，并保留最近轮次继续推理。 */
+/** 在旧工具交互移除后仍不足时生成会话摘要，并保留最近轮次继续推理。 */
 @Component
 public class FullContextSummaryProcessor {
 
@@ -40,39 +41,77 @@ public class FullContextSummaryProcessor {
     }
 
     /**
-     * 生成新的请求视图，摘要失败时拒绝请求而不是静默丢弃历史。
-     *
-     * <p>执行步骤：1、从请求中提取较早的用户和助手正文；2、限制摘要请求输入大小；
-     * 3、调用无工具摘要模型；4、拼接摘要和最近轮次；5、返回全新的模型请求。</p>
+     * 合并旧摘要和新增正文，原始事件保持不变。
+     * 步骤：1、选择旧对话；2、顺序分批合并全部正文；3、替换旧摘要；
+     * 4、保留未折叠的工具交互和最近轮次。
      */
     public LlmRequest summarize(LlmRequest request) {
+        return summarize(request, null);
+    }
+
+    /** 保留独立使用入口，同时为真实任务显式携带摘要调用来源。 */
+    public LlmRequest summarize(LlmRequest request, ModelCallScope scope) {
         List<LlmMessage> messages = request.messages();
         int recentStart = recentStart(messages, RETAINED_ROUNDS);
         List<LlmMessage> oldMessages = messages.subList(0, recentStart).stream()
             .filter(this::isDialogueMessage).toList();
-        if (oldMessages.isEmpty()) {
-            throw AgentException.conflict("历史上下文无法继续压缩，请缩小排障范围或新建会话");
+        if (oldMessages.isEmpty() || llm == null) {
+            throw AgentException.conflict("历史上下文无法继续压缩，或摘要模型未配置");
         }
-        if (llm == null) {
-            throw AgentException.conflict("历史摘要模型未配置，暂时无法继续模型调用");
+        String previous = messages.stream().filter(this::isSummary)
+            .map(message -> message.content().substring(SUMMARY_PREFIX.length()))
+            .collect(java.util.stream.Collectors.joining("\n"));
+        String summary = summarizeAll(previous, renderForSummary(oldMessages), scope);
+        List<LlmMessage> result = new ArrayList<>();
+        for (int index = 0; index < messages.size(); index++) {
+            LlmMessage message = messages.get(index);
+            if (isSummary(message) || index < recentStart && isDialogueMessage(message)) {
+                continue;
+            }
+            result.add(message);
         }
-        String input = renderForSummary(limitSummaryInput(oldMessages));
+        int summaryIndex = !result.isEmpty() && result.get(0).role() == LlmMessage.Role.SYSTEM ? 1 : 0;
+        result.add(summaryIndex, LlmMessage.system(SUMMARY_PREFIX + summary));
+        return new LlmRequest(result, request.tools(), request.thinkingMode());
+    }
+
+    /** 顺序消费全部正文，单条超长消息也分段处理，禁止省略中间内容。 */
+    private String summarizeAll(String previous, String text, ModelCallScope scope) {
+        int offset = 0;
+        String summary = previous;
+        while (offset < text.length()) {
+            String prefix = "已有会话摘要：\n" + summary + "\n本批新增正文：\n";
+            int available = MAX_SUMMARY_INPUT_TOKENS - tokenEstimator.estimateTokens(SUMMARY_PROMPT)
+                - tokenEstimator.estimateTokens(prefix) - 128;
+            if (available <= 0) {
+                throw AgentException.conflict("已有摘要超过摘要输入预算，未覆盖原始历史");
+            }
+            int remaining = text.codePointCount(offset, text.length());
+            int end = text.offsetByCodePoints(offset, Math.min(remaining, available * 2));
+            summary = requestSummary(prefix + text.substring(offset, end), scope);
+            offset = end;
+        }
+        return summary;
+    }
+
+    /** 摘要调用失败或返回空内容时停止，不发布不完整的压缩历史。 */
+    private String requestSummary(String input, ModelCallScope scope) {
         String summary;
         try {
-            summary = llm.generateSummary(List.of(LlmMessage.system(SUMMARY_PROMPT), LlmMessage.user(input)));
+            List<LlmMessage> messages = List.of(LlmMessage.system(SUMMARY_PROMPT), LlmMessage.user(input));
+            summary = scope == null ? llm.generateSummary(messages) : llm.generateSummary(messages, scope);
         } catch (RuntimeException exception) {
             throw AgentException.conflict("历史上下文摘要失败，暂时无法继续模型调用");
         }
         if (summary == null || summary.isBlank()) {
             throw AgentException.conflict("历史上下文摘要为空，暂时无法继续模型调用");
         }
-        List<LlmMessage> requestMessages = new ArrayList<>();
-        messages.stream().limit(recentStart)
-            .filter(message -> message.role() == LlmMessage.Role.SYSTEM)
-            .forEach(requestMessages::add);
-        requestMessages.add(LlmMessage.system(SUMMARY_PREFIX + summary));
-        requestMessages.addAll(messages.subList(recentStart, messages.size()));
-        return new LlmRequest(requestMessages, request.tools(), request.thinkingMode());
+        return summary;
+    }
+
+    /** 只识别系统角色的会话摘要，避免误删正文中出现相同文字的用户消息。 */
+    private boolean isSummary(LlmMessage message) {
+        return message.role() == LlmMessage.Role.SYSTEM && message.content().startsWith(SUMMARY_PREFIX);
     }
 
     /** 从尾部保留指定数量的助手模型轮次，工具结果属于其前一个轮次。 */
@@ -89,38 +128,6 @@ public class FullContextSummaryProcessor {
         return starts.get(starts.size() - retainedRounds);
     }
 
-    /** 在摘要调用前限制输入，优先保留首尾两端以同时覆盖早期证据和最新状态。 */
-    private List<LlmMessage> limitSummaryInput(List<LlmMessage> messages) {
-        int totalTokens = messages.stream().mapToInt(this::estimateMessageTokens).sum();
-        if (totalTokens <= MAX_SUMMARY_INPUT_TOKENS) {
-            return messages;
-        }
-        List<LlmMessage> limited = new ArrayList<>();
-        int headTokens = 0;
-        for (LlmMessage message : messages) {
-            int tokens = estimateMessageTokens(message);
-            if (headTokens + tokens > MAX_SUMMARY_INPUT_TOKENS / 2) {
-                break;
-            }
-            limited.add(message);
-            headTokens += tokens;
-        }
-        List<LlmMessage> tail = new ArrayList<>();
-        int tailTokens = 0;
-        for (int index = messages.size() - 1; index >= 0; index--) {
-            LlmMessage message = messages.get(index);
-            int tokens = estimateMessageTokens(message);
-            if (tailTokens + tokens > MAX_SUMMARY_INPUT_TOKENS / 2) {
-                break;
-            }
-            tail.add(0, message);
-            tailTokens += tokens;
-        }
-        limited.add(LlmMessage.system("[摘要输入中间部分已省略，完整事件仍可回读]"));
-        limited.addAll(tail);
-        return List.copyOf(limited);
-    }
-
     /** 把用户和助手正文转换为摘要模型可理解的文本，工具进度由独立摘要负责。 */
     private String renderForSummary(List<LlmMessage> messages) {
         StringBuilder content = new StringBuilder("需要压缩的历史会话：\n");
@@ -130,17 +137,9 @@ public class FullContextSummaryProcessor {
         return content.toString();
     }
 
-    /** 使用与请求预算相同的估算方法限制摘要输入。 */
-    private int estimateMessageTokens(LlmMessage message) {
-        int tokens = tokenEstimator.estimateTokens(message.content());
-        tokens += message.toolCalls().stream().mapToInt(call -> tokenEstimator.estimateTokens(call.arguments())).sum();
-        tokens += message.toolResults().stream()
-            .mapToInt(result -> tokenEstimator.estimateTokens(result.content())).sum();
-        return tokens;
-    }
-
     /** 会话摘要只处理用户和助手正文，工具排障进度由 tool_summary 单独维护。 */
     private boolean isDialogueMessage(LlmMessage message) {
-        return message.role() == LlmMessage.Role.USER || message.role() == LlmMessage.Role.ASSISTANT;
+        return message.role() == LlmMessage.Role.USER
+            || message.role() == LlmMessage.Role.ASSISTANT && message.toolCalls().isEmpty();
     }
 }

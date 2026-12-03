@@ -38,6 +38,10 @@ public class AppProperties {
     @Valid
     private AgentTaskProperties task = new AgentTaskProperties();
 
+    /** Agent 主循环的模型轮次、累计耗时和协议纠错预算。 */
+    @Valid
+    private AgentLoopProperties agentLoop = new AgentLoopProperties();
+
     /** 工具执行线程池配置。 */
     @Valid
     private ToolExecutionProperties toolExecution = new ToolExecutionProperties();
@@ -49,6 +53,10 @@ public class AppProperties {
     /** 模型提供方和供应商连接配置。 */
     @Valid
     private LlmProperties llm = new LlmProperties();
+
+    /** 会话标题小模型配置，只负责选择模型，不进入 Agent 主循环。 */
+    @Valid
+    private TitleModelProperties titleModel = new TitleModelProperties();
 
     /** 工具调用次数、重试和结果长度配置。 */
     @Valid
@@ -130,7 +138,7 @@ public class AppProperties {
 
         @Min(20)
         @Max(5000)
-        /** 单个会话最多保留的缓存消息数量。 */
+        /** 每组会话或问题缓存最多保留的消息、事件数量，超限回源而不裁剪未覆盖历史。 */
         private int maxCachedMessages = 500;
 
         @NotNull
@@ -148,8 +156,8 @@ public class AppProperties {
 
         @Min(1024)
         @Max(1000000)
-        /** 单次模型请求允许使用的最大上下文 Token 数。 */
-        private int maxContextTokens = 24000;
+        /** 单次模型请求允许使用的最大上下文 Token 数，超过 64k 后启动分阶段上下文压缩。 */
+        private int maxContextTokens = 64000;
     }
 
     /** 后台排障任务的事件保留、心跳检测和失联检查配置。 */
@@ -179,12 +187,18 @@ public class AppProperties {
         /** 任务事件在 Redis Stream 中保留的时间。 */
         private Duration eventRetention = Duration.ofHours(24);
 
+        /** 与事件保留窗口配合限制首段测量内存，默认一万条元数据约数MiB，重启后生效。 */
+        @Min(1)
+        @Max(100000)
+        private int firstAnswerPendingLimit = 10000;
+
+
         @NotNull
         /** 任务被判定为失联前允许没有心跳的时间。 */
         private Duration heartbeatTimeout = Duration.ofSeconds(60);
 
         @NotNull
-        /** 后台任务刷新 Redis 和数据库执行租约的间隔。 */
+        /** 后台任务刷新数据库执行租约的间隔。 */
         private Duration heartbeatInterval = Duration.ofSeconds(20);
 
         @NotNull
@@ -206,6 +220,78 @@ public class AppProperties {
             return heartbeatInterval != null && heartbeatTimeout != null
                 && !heartbeatInterval.isNegative()
                 && heartbeatInterval.compareTo(heartbeatTimeout) < 0;
+        }
+    }
+
+    /** Agent 主循环业务预算，限制模型决策链而不是底层线程池。 */
+    @Getter
+    @Setter
+    public static class AgentLoopProperties {
+
+        @Min(2)
+        @Max(20)
+        /** 知识答疑允许使用的最大模型轮次，包含最终回答。 */
+        private int knowledgeMaxModelRounds = 4;
+
+        @Min(2)
+        @Max(30)
+        /** 问题排查允许使用的最大模型轮次，包含最终回答。 */
+        private int problemMaxModelRounds = 10;
+
+        @NotNull
+        /** 知识答疑等待模型响应的累计硬上限。 */
+        private Duration knowledgeMaxModelDuration = Duration.ofSeconds(60);
+
+        @NotNull
+        /** 问题排查等待模型响应的累计硬上限。 */
+        private Duration problemMaxModelDuration = Duration.ofSeconds(180);
+
+        @NotNull
+        /** 知识答疑为最后回答预留的模型耗时。 */
+        private Duration knowledgeFinalAnswerReserve = Duration.ofSeconds(10);
+
+        @NotNull
+        /** 问题排查为最后回答预留的模型耗时。 */
+        private Duration problemFinalAnswerReserve = Duration.ofSeconds(20);
+
+        @Min(0)
+        @Max(5)
+        /** 模型未正确提交任务结果后允许的纠错次数。 */
+        private int maxTaskOutcomeRetries = 2;
+
+        /** 按对话模式返回模型轮次硬上限。 */
+        public int getMaxModelRounds(ConversationMode mode) {
+            return mode == ConversationMode.KNOWLEDGE ? knowledgeMaxModelRounds : problemMaxModelRounds;
+        }
+
+        /** 按对话模式返回模型累计耗时硬上限。 */
+        public Duration getMaxModelDuration(ConversationMode mode) {
+            return mode == ConversationMode.KNOWLEDGE
+                ? knowledgeMaxModelDuration : problemMaxModelDuration;
+        }
+
+        /** 按对话模式返回最后回答的耗时预留。 */
+        public Duration getFinalAnswerReserve(ConversationMode mode) {
+            return mode == ConversationMode.KNOWLEDGE
+                ? knowledgeFinalAnswerReserve : problemFinalAnswerReserve;
+        }
+
+        /**
+         * 校验步骤：1、检查时长为正且不超过一小时；2、确保最终回答预留小于累计硬上限。
+         * 这样既避免时间纳秒转换溢出，也确保最终回答不会被前序轮次完全挤占。
+         */
+        @AssertTrue(message = "Agent 模型耗时上限必须为正数，"
+            + "且最终回答预留必须小于累计耗时上限")
+        public boolean isModelDurationBudgetValid() {
+            return isValidDurationPair(knowledgeMaxModelDuration, knowledgeFinalAnswerReserve)
+                && isValidDurationPair(problemMaxModelDuration, problemFinalAnswerReserve);
+        }
+
+        /** 1、拒绝空值和非正数；2、确保预留严格小于总预算。 */
+        private boolean isValidDurationPair(Duration maximum, Duration reserve) {
+            return maximum != null && reserve != null && !maximum.isZero() && !maximum.isNegative()
+                && maximum.compareTo(Duration.ofHours(1)) <= 0
+                && !reserve.isZero() && !reserve.isNegative() && reserve.compareTo(maximum) < 0;
         }
     }
 
@@ -334,7 +420,7 @@ public class AppProperties {
 
         @NotBlank
         /** 当前应用使用的模型提供方，支持 qwen 和 deepseek。 */
-        private String provider = "qwen";
+        private String provider = "deepseek";
 
         @NotBlank
         /** 当前提供方的 API Key，只允许从环境变量或配置中心注入。 */
@@ -342,11 +428,11 @@ public class AppProperties {
 
         @NotBlank
         /** 当前提供方的 OpenAI 兼容接口地址。 */
-        private String baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1";
+        private String baseUrl = "https://api.deepseek.com";
 
         @NotBlank
         /** 当前提供方使用的模型名称。 */
-        private String model = "qwen3.7-flash";
+        private String model = "deepseek-flash";
 
         /** 是否启用模型思考模式；默认关闭以优先保证排障交互响应速度。 */
         private boolean thinkingEnabled;
@@ -361,6 +447,21 @@ public class AppProperties {
         public boolean isProviderValid() {
             return "qwen".equals(provider) || "deepseek".equals(provider);
         }
+    }
+
+    /**
+     * 会话标题小模型配置。
+     *
+     * <p>标题模型复用 app.llm 的供应商连接和并发预算，
+     * 仅独立选择模型，避免重复维护密钥和连接容量。</p>
+     */
+    @Getter
+    @Setter
+    public static class TitleModelProperties {
+
+        @NotBlank
+        /** 标题生成使用的小模型名称，服务启动后不支持运行时切换。 */
+        private String model = "deepseek-flash";
     }
 
     /** 查询型工具的调用次数、重试次数和结果长度配置。 */
@@ -396,6 +497,11 @@ public class AppProperties {
         @Max(262144)
         /** 允许回填给模型的单个工具结果最大字符数。 */
         private int maxResultCharacters = 4096;
+
+        @Min(65536)
+        @Max(16777216)
+        /** MCP 原始结果最大字节数，仅用于防止异常响应占满进程内存。 */
+        private int maxRawResultBytes = 1048576;
 
         @Min(1024)
         @Max(32768)
@@ -542,6 +648,25 @@ public class AppProperties {
     @Getter
     @Setter
     public static class AgentPromptProperties {
+
+        /** 标题模型提示词，独立配置以便单独调整且不污染主任务提示词。 */
+        @NotBlank
+        private String titleSystemPrompt;
+
+        /** 首条用户消息送入标题模型的最大字符数。 */
+        @Min(50)
+        @Max(4000)
+        private int titleMaxInputCodePoints = 300;
+
+        /** 标题模型最大输出 Token，避免简单任务消耗过多额度。 */
+        @Min(8)
+        @Max(64)
+        private int titleMaxOutputTokens = 24;
+
+        /** 最终标题最大字符数，防止侧栏布局被异常输出撑开。 */
+        @Min(6)
+        @Max(60)
+        private int titleMaxCodePoints = 20;
 
         @NotBlank
         private String knowledgeSystemPrompt;

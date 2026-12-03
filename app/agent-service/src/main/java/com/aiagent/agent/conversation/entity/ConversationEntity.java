@@ -13,6 +13,7 @@ public class ConversationEntity {
     private String tenantId;
     private String userId;
     private String title;
+    private String titleSource;
     private String status;
     private String mode;
     private String activeTaskId;

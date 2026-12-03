@@ -14,6 +14,8 @@ public final class ToolResultDescriptionConstants {
     public static final String TIMEOUT = "工具查询响应超时，最终执行结果未知";
     public static final String RATE_LIMITED = "工具服务请求过于频繁";
     public static final String PERMISSION_DENIED = "当前没有权限执行该查询";
+    /** 明确说明尚未执行，不将权限依赖故障描述为用户没有授权。 */
+    public static final String PERMISSION_CHECK_UNAVAILABLE = "权限校验暂不可用，本次工具尚未执行";
     public static final String TEMPORARY_UNAVAILABLE = "工具服务暂时不可用";
     public static final String TRANSPORT_UNCERTAIN = "工具连接中断，最终执行结果无法确认";
     public static final String TOOL_EXECUTION_ERROR = "工具返回了业务或执行错误";
@@ -43,6 +45,7 @@ public final class ToolResultDescriptionConstants {
             case TIMEOUT -> TIMEOUT;
             case RATE_LIMITED -> RATE_LIMITED;
             case PERMISSION_DENIED -> PERMISSION_DENIED;
+            case PERMISSION_CHECK_UNAVAILABLE -> PERMISSION_CHECK_UNAVAILABLE;
             case TEMPORARY_UNAVAILABLE -> TEMPORARY_UNAVAILABLE;
             case TRANSPORT_UNCERTAIN -> TRANSPORT_UNCERTAIN;
             case TOOL_EXECUTION_ERROR -> TOOL_EXECUTION_ERROR;

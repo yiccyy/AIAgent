@@ -1,0 +1,193 @@
+{
+  "items": [
+    {
+      "id": "task:start",
+      "kind": "TASK_START",
+      "label": "任务开始",
+      "parentId": null,
+      "modelRound": null,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "SUCCEEDED",
+      "startedAt": "2026-11-23T07:09:20.171919Z",
+      "completedAt": "2026-11-23T07:09:20.171919Z",
+      "durationMs": null,
+      "errorClass": null,
+      "details": {
+        "mode": "KNOWLEDGE"
+      },
+      "missingFields": []
+    },
+    {
+      "id": "tool:controlled-0",
+      "kind": "TOOL",
+      "label": "工具调用",
+      "parentId": "batch:1",
+      "modelRound": 1,
+      "batchNo": 1,
+      "toolCallId": "controlled-0",
+      "status": "SUCCEEDED",
+      "startedAt": "2026-11-23T07:09:21.171919Z",
+      "completedAt": "2026-11-23T07:09:21.371919Z",
+      "durationMs": 200,
+      "errorClass": null,
+      "details": {
+        "queueMs": null,
+        "attempts": 1,
+        "toolName": "controlled_tool",
+        "callIndex": 0,
+        "searchType": null,
+        "resultCount": null
+      },
+      "missingFields": []
+    },
+    {
+      "id": "tool:controlled-1",
+      "kind": "TOOL",
+      "label": "工具调用",
+      "parentId": "batch:1",
+      "modelRound": 1,
+      "batchNo": 1,
+      "toolCallId": "controlled-1",
+      "status": "FAILED",
+      "startedAt": "2026-11-23T07:09:21.671919Z",
+      "completedAt": "2026-11-23T07:09:21.971919Z",
+      "durationMs": 300,
+      "errorClass": null,
+      "details": {
+        "queueMs": null,
+        "attempts": 1,
+        "toolName": "controlled_tool",
+        "callIndex": 1,
+        "searchType": null,
+        "resultCount": null
+      },
+      "missingFields": []
+    },
+    {
+      "id": "tool:controlled-2",
+      "kind": "TOOL",
+      "label": "工具调用",
+      "parentId": "batch:1",
+      "modelRound": 1,
+      "batchNo": 1,
+      "toolCallId": "controlled-2",
+      "status": "TIMEOUT",
+      "startedAt": "2026-11-23T07:09:22.171919Z",
+      "completedAt": "2026-11-23T07:09:22.671919Z",
+      "durationMs": 500,
+      "errorClass": null,
+      "details": {
+        "queueMs": null,
+        "attempts": 1,
+        "toolName": "controlled_tool",
+        "callIndex": 2,
+        "searchType": null,
+        "resultCount": null
+      },
+      "missingFields": []
+    },
+    {
+      "id": "tool:controlled-3",
+      "kind": "TOOL",
+      "label": "工具调用",
+      "parentId": "batch:1",
+      "modelRound": 1,
+      "batchNo": 1,
+      "toolCallId": "controlled-3",
+      "status": "UNKNOWN",
+      "startedAt": "2026-11-23T07:09:23.171919Z",
+      "completedAt": "2026-11-23T07:09:23.671919Z",
+      "durationMs": 500,
+      "errorClass": null,
+      "details": {
+        "queueMs": null,
+        "attempts": 1,
+        "toolName": "controlled_tool",
+        "callIndex": 3,
+        "searchType": null,
+        "resultCount": null
+      },
+      "missingFields": []
+    },
+    {
+      "id": "tool:controlled-4",
+      "kind": "TOOL",
+      "label": "工具调用",
+      "parentId": "batch:1",
+      "modelRound": 1,
+      "batchNo": 1,
+      "toolCallId": "controlled-4",
+      "status": "REJECTED",
+      "startedAt": null,
+      "completedAt": "2026-11-23T07:09:21.071919Z",
+      "durationMs": null,
+      "errorClass": null,
+      "details": {
+        "queueMs": null,
+        "attempts": 0,
+        "toolName": "controlled_tool",
+        "callIndex": 4,
+        "searchType": null,
+        "resultCount": null
+      },
+      "missingFields": []
+    },
+    {
+      "id": "tool:controlled-5",
+      "kind": "TOOL",
+      "label": "工具调用",
+      "parentId": "batch:1",
+      "modelRound": 1,
+      "batchNo": 1,
+      "toolCallId": "controlled-5",
+      "status": "CANCELLED",
+      "startedAt": null,
+      "completedAt": "2026-11-23T07:09:21.121919Z",
+      "durationMs": null,
+      "errorClass": null,
+      "details": {
+        "queueMs": null,
+        "attempts": 0,
+        "toolName": "controlled_tool",
+        "callIndex": 5,
+        "searchType": null,
+        "resultCount": null
+      },
+      "missingFields": [
+        "startedAt"
+      ]
+    },
+    {
+      "id": "task:end",
+      "kind": "TASK_END",
+      "label": "任务结束",
+      "parentId": null,
+      "modelRound": null,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "COMPLETED",
+      "startedAt": "2026-11-23T07:09:30.171919Z",
+      "completedAt": "2026-11-23T07:09:30.171919Z",
+      "durationMs": null,
+      "errorClass": null,
+      "details": {
+        "outcome": null,
+        "currentStage": null
+      },
+      "missingFields": []
+    }
+  ],
+  "nextCursor": null,
+  "snapshotAt": "2026-11-23T07:32:01.587437Z",
+  "state": "PARTIAL",
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "PARTIAL",
+      "checkedAt": "2026-11-23T07:32:01.605639Z",
+      "watermark": null
+    }
+  ],
+  "focusedNode": null
+}

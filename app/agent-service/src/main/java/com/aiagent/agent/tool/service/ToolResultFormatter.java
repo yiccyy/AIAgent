@@ -85,13 +85,21 @@ public class ToolResultFormatter {
         payload.put("resultMode", "PREVIEW");
         payload.put("resultComplete", false);
         payload.put("totalCharacters", serializedResult.codePointCount(0, serializedResult.length()));
+        addSnapshotReference(payload, toolResult);
+        payload.put("result", createPreview(serializedResult, maxResultCharacters));
+    }
+
+    /**
+     * 大结果正文已经省略，必须立即附加回读入口；
+     * 小结果的引用在老化前仅由 Harness 内部保存。
+     */
+    private void addSnapshotReference(Map<String, Object> payload, ToolExecutionResult toolResult) {
         if (toolResult.getSnapshotKey() != null) {
             payload.put("snapshotKey", toolResult.getSnapshotKey());
             payload.put("readTool", "readToolResultSnapshot");
             payload.put("readInstruction", "如需查看中间内容，请调用 readToolResultSnapshot，"
                 + "按 snapshotKey 分页读取");
         }
-        payload.put("result", createPreview(serializedResult, maxResultCharacters));
     }
 
     /** 生成合法 JSON 预览，保留首尾内容并明确中间内容未展示。 */

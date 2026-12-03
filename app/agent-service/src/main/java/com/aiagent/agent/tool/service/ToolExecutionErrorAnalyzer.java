@@ -59,7 +59,8 @@ public class ToolExecutionErrorAnalyzer {
             return createFailure(ToolErrorType.PERMISSION_DENIED, false, null);
         }
         if (statusCode >= 500) {
-            return createFailure(ToolErrorType.TEMPORARY_UNAVAILABLE, true, null);
+            // 写操作可能已在下游生效，5xx 只表示响应不可信。
+            return createFailure(ToolErrorType.TRANSPORT_UNCERTAIN, true, null);
         }
         return createFailure(ToolErrorType.UNKNOWN, false, null);
     }
@@ -76,7 +77,7 @@ public class ToolExecutionErrorAnalyzer {
             case McpSchema.ErrorCodes.METHOD_NOT_FOUND ->
                 createFailure(ToolErrorType.TOOL_NOT_FOUND, false, rpcError.message());
             case McpSchema.ErrorCodes.INTERNAL_ERROR ->
-                createFailure(ToolErrorType.TEMPORARY_UNAVAILABLE, true, null);
+                createFailure(ToolErrorType.TRANSPORT_UNCERTAIN, true, null);
             default -> createFailure(ToolErrorType.UNKNOWN, false, null);
         };
     }

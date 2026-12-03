@@ -1,5 +1,6 @@
 package com.aiagent.agent.tool.api;
 
+import com.aiagent.agent.common.user.UserRequestContext;
 import com.aiagent.agent.tool.model.PreparedToolExecution;
 import com.aiagent.agent.tool.model.ToolCallValidationResult;
 import com.aiagent.agent.tool.model.ToolDefinition;
@@ -31,8 +32,8 @@ public interface ToolRuntime {
     /** 返回工具额度耗尽后仍允许调用的结束工具定义。 */
     List<ToolDefinition> listTerminalTools();
 
-    /** 根据前置决策冻结本轮工具执行计划。 */
-    List<PreparedToolExecution> prepareExecutions(List<ToolCallValidationResult> decisions);
+    /** 根据可信用户、参数校验和服务权限检查冻结本轮工具执行计划。 */
+    List<PreparedToolExecution> prepareExecutions(UserRequestContext user, List<ToolCallValidationResult> decisions);
 
     /** 执行已冻结的工具计划，并统一返回成功、失败、拒绝或未知终态。 */
     ToolExecutionResult execute(String taskId, String executorId, long executionVersion, int modelRound,

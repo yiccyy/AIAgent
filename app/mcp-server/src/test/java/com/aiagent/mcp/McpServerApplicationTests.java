@@ -9,6 +9,7 @@ import io.modelcontextprotocol.server.McpStatelessServerFeatures;
 import io.modelcontextprotocol.spec.McpSchema;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,7 +19,13 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * 验证 MCP 模块能够独立装配 Spring 上下文。
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+    "app.sandbox-client.auth-token=test-token",
+    "spring.datasource.url=jdbc:h2:mem:mcp_tool_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
+    "spring.datasource.driver-class-name=org.h2.Driver",
+    "spring.datasource.username=sa",
+    "spring.datasource.password="
+})
 class McpServerApplicationTests {
 
     @Autowired
@@ -27,6 +34,12 @@ class McpServerApplicationTests {
     private McpToolPublicationService publicationService;
     @Autowired
     private ObjectMapper objectMapper;
+
+    /** 每个测试恢复本地默认发布分组，避免动态发布测试之间互相污染。 */
+    @BeforeEach
+    void restoreDefaultPublicationGroups() {
+        publicationService.refresh(Set.of("stable", "sandbox", "source-code"));
+    }
 
     @Test
     void contextLoads() {
@@ -51,7 +64,8 @@ class McpServerApplicationTests {
             "rag.search_knowledge", "findServiceEntry", "getCurrentTime", "calculateTimeRange",
             "query_log", "query_trace_id_by_condition", "query_app_list_by_tracelog", "query_log_list_by_tracelog",
             "query_navigator_rate_limit_rules", "query_redis_cluster_by_app_id", "query_redis_value_by_redis_key",
-            "query_moni", "query_moni_http", "query_service_release_history", "query_paladin_config");
+            "query_moni", "query_moni_http", "query_service_release_history", "query_paladin_config",
+            "sandbox.execute_python", "search_code", "read_code_file");
     }
 
     @Test
@@ -81,6 +95,8 @@ class McpServerApplicationTests {
         JsonNode timeRangeSchema = schemaOf("calculateTimeRange");
         JsonNode logSchema = schemaOf("query_log");
         JsonNode moniSchema = schemaOf("query_moni");
+        JsonNode searchCodeSchema = schemaOf("search_code");
+        JsonNode readCodeSchema = schemaOf("read_code_file");
 
         assertThat(ragSchema.at("/properties/query/maxLength").asInt()).isEqualTo(2000);
         assertThat(ragSchema.at("/properties/topK/maximum").asInt()).isEqualTo(3);
@@ -97,6 +113,11 @@ class McpServerApplicationTests {
             .doesNotContain("page_size");
         assertThat(moniSchema.at("/required").toString()).contains("start_time", "end_time", "app_id")
             .doesNotContain("groupBy", "code", "cluster");
+        assertThat(searchCodeSchema.at("/required").toString())
+            .contains("app_id", "commit_id", "query").doesNotContain("path", "maximum_results");
+        assertThat(searchCodeSchema.at("/properties/maximum_results/maximum").asInt()).isEqualTo(50);
+        assertThat(readCodeSchema.at("/required").toString())
+            .contains("app_id", "commit_id", "file_path").doesNotContain("start_line", "end_line");
     }
 
     @Test
@@ -106,7 +127,7 @@ class McpServerApplicationTests {
         String toolName = "getCurrentTime";
         McpSchema.CallToolRequest request = McpSchema.CallToolRequest.builder().name(toolName)
             .arguments(Map.of("timeZone", "UTC"))
-            .meta(Map.of("expectedSchemaHash", schemaHashService.snapshot().get(toolName)))
+            .meta(metadata(toolName))
             .build();
 
         McpSchema.CallToolResult result = requiredSpecification(toolName).callHandler().apply(null, request);
@@ -118,9 +139,89 @@ class McpServerApplicationTests {
         assertThat(toolResult.get("timeZone")).isEqualTo("UTC");
     }
 
+    @Test
+    void shouldRejectToolCallWithoutIdempotencyKey() {
+        // 1、提交缺少系统幂等键的工具请求；2、在进入工具业务前拒绝执行。
+        String toolName = "getCurrentTime";
+        McpSchema.CallToolRequest request = McpSchema.CallToolRequest.builder().name(toolName)
+            .arguments(Map.of("timeZone", "UTC"))
+            .meta(Map.of("expectedSchemaHash", schemaHashService.snapshot().get(toolName),
+                "tenantId", "tenant", "userId", "alice")).build();
+
+        McpSchema.CallToolResult result = requiredSpecification(toolName).callHandler().apply(null, request);
+
+        assertThat(result.isError()).isTrue();
+        assertThat(((Map<?, ?>) result.structuredContent()).get("status")).isEqualTo("REJECTED");
+    }
+
+    @Test
+    void shouldReturnStoredResultWhenToolSchemaChangesAfterExecution() {
+        // 1、执行并保存结果；2、模拟重试时工具定义哈希变化；3、返回原结果而不重新执行。
+        String toolName = "getCurrentTime";
+        String key = java.util.UUID.randomUUID().toString().replace("-", "")
+            + java.util.UUID.randomUUID().toString().replace("-", "");
+        McpSchema.CallToolRequest first = McpSchema.CallToolRequest.builder().name(toolName)
+            .arguments(Map.of("timeZone", "UTC"))
+            .meta(Map.of("expectedSchemaHash", schemaHashService.snapshot().get(toolName),
+                "idempotencyKey", key, "tenantId", "tenant", "userId", "alice")).build();
+        McpSchema.CallToolRequest retry = McpSchema.CallToolRequest.builder().name(toolName)
+            .arguments(Map.of("timeZone", "UTC"))
+            .meta(Map.of("expectedSchemaHash", "older-schema", "idempotencyKey", key,
+                "tenantId", "tenant", "userId", "alice")).build();
+
+        McpSchema.CallToolResult original = requiredSpecification(toolName).callHandler().apply(null, first);
+        McpSchema.CallToolResult repeated = requiredSpecification(toolName).callHandler().apply(null, retry);
+
+        assertThat(repeated.structuredContent()).isEqualTo(original.structuredContent());
+    }
+
+    @Test
+    void shouldCompleteReleaseSearchAndReadCodeJourney() {
+        // 1、查询运行版本；2、使用日志关键词定位代码；3、读取命中方法片段。
+        JsonNode release = callTool("query_service_release_history", Map.of(
+            "app_id", "open.bangumi.view-gateway", "env", "uat", "color", "baseline",
+            "from_time", "now-1h", "to_time", "now"));
+        JsonNode deployment = release.at("/result/data/deployments/0");
+        String commitId = deployment.path("commitId").asText();
+        assertThat(commitId).hasSize(40);
+
+        JsonNode search = callTool("search_code", Map.of(
+            "app_id", "open.bangumi.view-gateway", "commit_id", commitId,
+            "query", "baseline view assembler failed after release"));
+        JsonNode match = search.at("/result/matches/0");
+        assertThat(match.path("filePath").asText()).endsWith("ViewSeasonV2Service.java");
+
+        JsonNode read = callTool("read_code_file", Map.of(
+            "app_id", "open.bangumi.view-gateway", "commit_id", commitId,
+            "file_path", match.path("filePath").asText(), "start_line", 20, "end_line", 31));
+        assertThat(read.at("/result/content").asText())
+            .contains("responseAssembler.assemble", "NullPointerException");
+    }
+
     private JsonNode schemaOf(String toolName) throws Exception {
         McpStatelessServerFeatures.SyncToolSpecification specification = requiredSpecification(toolName);
         return objectMapper.readTree(objectMapper.writeValueAsString(specification.tool().inputSchema()));
+    }
+
+    /** 通过真实 MCP Specification 调用工具，并转换成与模型接收内容一致的 JSON。 */
+    private JsonNode callTool(String toolName, Map<String, Object> arguments) {
+        McpSchema.CallToolRequest request = createCallToolRequest(toolName, arguments);
+        McpSchema.CallToolResult result = requiredSpecification(toolName).callHandler().apply(null, request);
+        assertThat(result.isError()).isFalse();
+        return objectMapper.valueToTree(result.structuredContent());
+    }
+
+    private McpSchema.CallToolRequest createCallToolRequest(String toolName, Map<String, Object> arguments) {
+        return McpSchema.CallToolRequest.builder().name(toolName).arguments(arguments)
+            .meta(metadata(toolName)).build();
+    }
+
+    /** 测试调用也使用真实的系统幂等元数据，每次新调用分配独立键。 */
+    private Map<String, Object> metadata(String toolName) {
+        String key = java.util.UUID.randomUUID().toString().replace("-", "")
+            + java.util.UUID.randomUUID().toString().replace("-", "");
+        return Map.of("expectedSchemaHash", schemaHashService.snapshot().get(toolName),
+            "idempotencyKey", key, "tenantId", "tenant", "userId", "alice");
     }
 
     /** 读取当前发布服务实际暴露的工具名称，统一测试 tools/list 的可见性。 */

@@ -18,13 +18,18 @@ spring:
   config:
     # 系统提示词独立维护，主配置由配置中心统一下发。
     import: classpath:agent-prompt.yml
+  mvc:
+    async:
+      # 排障可能包含多轮模型与工具调用，SSE 必须覆盖完整 TTFT 统计窗口。
+      request-timeout: 15m
   ai:
     mcp:
       client:
         enabled: true
         initialized: false
         type: SYNC
-        request-timeout: 20s
+        # 沙箱工具最多等待 40 秒，MCP 传输层需额外保留结果序列化和网络预算。
+        request-timeout: 45s
         toolcallback:
           enabled: true
         # MCP 服务端采用无状态 Streamable HTTP，客户端只在首次任务需要时初始化。
@@ -50,17 +55,41 @@ mybatis:
     map-underscore-to-camel-case: true
 
 app:
+  permission:
+    # 服务查询权限按用户缓存完整 appid 集合，读取命中不延长五分钟窗口。
+    cache-ttl: 5m
+    page-size: 500
+    max-app-count: 100000
+    max-pages: 200
+  permission-execution:
+    # 初始假设：20 次/秒 × P95 0.2 秒 = 4 线程；上线按实测吞吐和耗时重新输入。
+    peak-requests-per-second: 20
+    p95-duration: 200ms
+    # 整个部署的下游预算除以最大实例数，再受连接数和容器 CPU 预算限制。
+    downstream-concurrency: 32
+    instance-count: 2
+    connection-limit: 16
+    cpu-cores: 2
+    # 队列容量按 20 次/秒 × 0.25 秒 = 5 推导，所有基础设施参数重启生效。
+    max-queue-wait: 250ms
+    operation-timeout: 10s
+    shutdown-timeout: 10s
   llm:
     # 模型提供方和连接参数统一在这里配置，切换后需要重启服务。
-    provider: qwen
+    # 提供方与当前 DeepSeek 地址一致，确保思考模式参数使用正确协议。
+    provider: deepseek
     # 生产环境通过 QWEN_API_KEY 或配置中心注入，禁止把密钥写入仓库。
-    api-key: 'sk-e3a48206756848f7b57ca32598e9fb3b'
-    base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
-    model: qwen3.8-max-0902
-    # 简单排障默认关闭思考模式；复杂任务后续可按策略动态开启。
+    api-key: 'sk-4b96be5b82db412ca4ae45303d07d282'
+    base-url: https://api.deepseek.com
+    model: deepseek-flash
+    # 当前模型支持关闭思考，知识答疑默认关闭以优先保证首 token 延迟。
     thinking-enabled: false
-    # 只有动态策略升级到深度思考时使用，限制复杂分支的额外延迟。
+    # 仅在动态策略升级到深度思考时使用，限制复杂分支的额外思考长度。
     deep-thinking-budget: 4096
+
+  title-model:
+    # 标题生成与主模型共享供应商连接，但独立选择低成本模型，Loop 不感知该模型名称。
+    model: deepseek-flash
 
   database-operation:
     # Hikari 最大连接数为 16，先限制为 8 个并发 MyBatis 操作，保留连接池余量。
@@ -72,16 +101,27 @@ app:
     # 停机时等待在途事务完成，超时后中断剩余本地任务并释放线程池。
     shutdown-timeout: 30s
 
+  conversation-cache:
+    # 两个正式缓存键合计最多 512 KiB 内容，Redis 对象管理开销另计；修改后重启生效。
+    max-bytes: 524288
+    # 每条事件不超过 64 KiB，超限保留在 MySQL，不截断模型内容。
+    max-entry-bytes: 65536
+    # 每批同时限制事件数和字节数，避免长脚本占用 Redis。
+    batch-size: 50
+    batch-bytes: 65536
+
   conversation:
     cache-retention: 7d
     # 缓存修复超过预算时直接降级使用 MySQL，避免阻塞模型上下文构建。
     cache-rebuild-timeout: 2s
     deleted-conversation-retention: 30d
+    # 两组上下文缓存各自最多 500 条消息或事件，超限明确回源。
     max-cached-messages: 500
     cleanup-initial-delay: 30s
     cleanup-interval: 24h
     recent-message-rounds: 12
-    max-context-tokens: 24000
+    # 64k 用于覆盖复杂排查的完整证据链，仅在超过该值后启动分阶段上下文压缩。
+    max-context-tokens: 64000
   task:
     # Agent 主循环独立运行，避免同步等待模型和工具时占用请求线程。
     worker-count: 4
@@ -93,6 +133,18 @@ app:
     heartbeat-interval: 20s
     unresponsive-check-initial-delay: 30s
     unresponsive-check-interval: 30s
+  agent-loop:
+    # 知识答疑通常只需要检索、补充检索和回答，额外保留一轮纠错空间。
+    knowledge-max-model-rounds: 4
+    # 问题排查覆盖入口定位、证据收集、验证、结束和协议纠错。
+    problem-max-model-rounds: 10
+    knowledge-max-model-duration: 60s
+    problem-max-model-duration: 180s
+    # 普通推理不能占用这段预算，确保工具结束后仍能生成面向用户的回答。
+    knowledge-final-answer-reserve: 10s
+    problem-final-answer-reserve: 20s
+    # 首次协议错误后最多再纠正两次，仍失败时由 Harness 正常收口。
+    max-task-outcome-retries: 2
   tool-execution:
     # 8 核实例先限制为 8 个同步调用；压测时还要同时受 MCP 和下游容量约束。
     worker-count: 8
@@ -122,6 +174,8 @@ app:
     retry-interval: 300ms
     # 单条工具结果超过 4096 个 Unicode 字符时进入预览，避免一页日志占满模型上下文。
     max-result-characters: 4096
+    # MCP 原始结果可以大于模型展示上限；只在超过 1MB 安全边界时拒绝异常响应。
+    max-raw-result-bytes: 1048576
     # 单轮多个工具结果共享 8192 个估算 Token，不能因并行调用叠加失控。
     max-tool-result-tokens-per-request: 8192
     max-error-message-characters: 2048
@@ -152,8 +206,8 @@ management:
   endpoints:
     web:
       exposure:
-        # Agent 服务默认只暴露基础探针，业务指标后续按运维要求逐项开放。
-        include: health,info
+        # 仅增加 Prometheus 指标端点；部署层不得把 actuator 路径暴露到公网。
+        include: health,info,prometheus
 
 logging:
   level:

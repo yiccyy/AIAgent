@@ -23,6 +23,18 @@ public class AppPropertiesBeansConfiguration {
         return properties.getRagClient();
     }
 
+    /** 1、读取根配置；2、暴露沙箱服务客户端和线程池配置。 */
+    @Bean
+    public AppProperties.SandboxClientProperties sandboxClientProperties(AppProperties properties) {
+        return properties.getSandboxClient();
+    }
+
+    /** 1、读取根配置；2、暴露代码读取边界和线程池配置。 */
+    @Bean
+    public AppProperties.CodeReadProperties codeReadProperties(AppProperties properties) {
+        return properties.getCodeRead();
+    }
+
     /** 统一提供 UTC 时钟，避免 Mock 数据和生产代码依赖机器默认时区。 */
     @Bean
     public Clock utcClock() {

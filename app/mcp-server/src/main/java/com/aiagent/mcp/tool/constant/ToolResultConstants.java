@@ -15,6 +15,8 @@ public final class ToolResultConstants {
     public static final String TOOL_DEFINITION_CHANGED = "工具定义不一致，本次调用未执行";
     public static final String EXECUTION_FAILED = "工具执行失败";
     public static final String RESULT_UNKNOWN = "工具最终执行结果无法确认";
+    public static final String RESOURCE_BUSY = "工具执行资源暂时繁忙";
+    public static final String INVALID_REQUEST = "工具请求不合法，本次调用未执行";
 
     private ToolResultConstants() {
     }

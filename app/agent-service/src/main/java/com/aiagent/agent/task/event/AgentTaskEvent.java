@@ -12,7 +12,7 @@ import lombok.Getter;
  * Agent SSE 事件数据，只携带当前事件需要的字段。
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 @AllArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -20,6 +20,8 @@ public class AgentTaskEvent {
 
     private final AgentTaskEventType type;
     private final String taskId;
+    /** 任务内持久化事件序号，Redis 重复发布时客户端据此去重。 */
+    private final Long eventSequence;
     private final String conversationId;
     private final Long userMessageId;
     private final Long assistantMessageId;
@@ -79,8 +81,13 @@ public class AgentTaskEvent {
 
     /** 创建带模式阶段的模型文本增量，保证答疑和排查的最终阶段文案不同。 */
     public static AgentTaskEvent contentDelta(String taskId, String content, String stage) {
+        return contentDelta(taskId, content, stage, false);
+    }
+
+    /** 创建带闲聊分类的文本增量，让观测层在首段内容时就能排除普通闲聊。 */
+    public static AgentTaskEvent contentDelta(String taskId, String content, String stage, boolean chatResponse) {
         return AgentTaskEvent.builder().type(AgentTaskEventType.CONTENT_DELTA).taskId(taskId)
-            .content(content).stage(stage).build();
+            .content(content).stage(stage).chatResponse(chatResponse ? Boolean.TRUE : null).build();
     }
 
     /** 创建阶段变化事件，供前端实时展示后端已经确认的执行阶段。 */

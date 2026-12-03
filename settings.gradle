@@ -22,7 +22,10 @@ rootProject.name = 'AIAgent'
 
 include 'app:agent-service'
 include 'app:mcp-server'
+include 'app:sandbox-service'
 include 'app:rag-manager'
 include 'app:rag-service'
+// 共享观测基础设施只包含指标访问保护，不建立微服务之间的业务依赖。
+include 'lib:observability'
 include 'eval:企业知识库检索评测'
 include 'eval:排障端到端评测'

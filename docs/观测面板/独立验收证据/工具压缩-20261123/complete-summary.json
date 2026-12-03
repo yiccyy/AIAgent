@@ -1,0 +1,81 @@
+{
+  "task": {
+    "id": "70bbcd75-fa06-4bf1-9f8a-d17dc6884a22",
+    "status": "FAILED",
+    "outcome": null,
+    "mode": "KNOWLEDGE",
+    "currentStage": null,
+    "modelRequestCount": 3,
+    "promptHash": "8b44017393a55aef76dd3a0d78c982820c557bd5317e084ce1e5d83459534710",
+    "errorClass": null,
+    "startedAt": "2026-11-23T07:09:20.171919Z",
+    "completedAt": "2026-11-23T07:09:30.171919Z",
+    "durationMs": 10000.0,
+    "firstAnswerMs": null,
+    "firstAnswerAt": null,
+    "totalTokens": null,
+    "unknownUsageCount": 0,
+    "toolCallCount": 0
+  },
+  "asOf": "2026-11-23T07:32:01.653297Z",
+  "toolSummary": {
+    "callCount": 0,
+    "succeededCount": 0,
+    "nonSuccessCount": 0,
+    "executionSuccessRate": {
+      "value": null,
+      "unit": "ratio",
+      "state": "NO_DATA",
+      "sampleCount": 0,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.655798Z",
+      "numerator": 0,
+      "denominator": 0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    }
+  },
+  "compression": {
+    "state": "OK",
+    "triggerCount": 2,
+    "completedCount": 2,
+    "activeCount": 0,
+    "totalDurationMs": 3000,
+    "durationRatio": {
+      "value": 0.3,
+      "unit": "ratio",
+      "state": "OK",
+      "sampleCount": 1,
+      "missingCount": 0,
+      "watermark": null,
+      "checkedAt": "2026-11-23T07:32:01.659673Z",
+      "numerator": 3000,
+      "denominator": 10000.0,
+      "method": "DATABASE",
+      "scope": "TENANT"
+    },
+    "missingCount": 0,
+    "firstNodeId": "stage:76ad3aaf-3abd-4cd0-b1d5-dbadb1a722f6"
+  },
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.653297Z",
+      "watermark": null
+    },
+    {
+      "source": "TOOL_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.653297Z",
+      "watermark": null
+    },
+    {
+      "source": "STAGE_DB",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.653297Z",
+      "watermark": null
+    }
+  ]
+}

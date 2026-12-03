@@ -25,6 +25,8 @@ public class ConversationMessageEntity {
     private String toolCallId;
     private String toolName;
     private String toolArgumentsJson;
+    /** 工具结果的隐藏快照引用，供上下文老化时生成 REFERENCE_ONLY。 */
+    private String snapshotKey;
     private Instant createdAt;
     private Instant completedAt;
 }

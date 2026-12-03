@@ -1,0 +1,32 @@
+# 仅采集有限的部署级资源指标，业务统计经有租户授权的管理接口查询。
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+rule_files:
+  - /etc/prometheus/alerts.yml
+scrape_configs:
+  - job_name: aiagent
+    metrics_path: /actuator/prometheus
+    basic_auth:
+      username: metrics
+      password_file: /run/secrets/prometheus_password
+    static_configs:
+      - targets: [host.docker.internal:8000]
+        labels:
+          service: agent-service
+      - targets: [host.docker.internal:8100]
+        labels:
+          service: mcp-server
+      - targets: [host.docker.internal:8200]
+        labels:
+          service: rag-manager
+      - targets: [host.docker.internal:8201]
+        labels:
+          service: rag-service
+      - targets: [host.docker.internal:8300]
+        labels:
+          service: sandbox-service
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: '(jvm_.*|process_.*|system_.*|hikaricp_.*|app_tool_execution_.*|app_observation_.*|agent_database_.*)'
+        action: keep

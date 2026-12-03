@@ -16,6 +16,7 @@ import com.aiagent.agent.tool.model.ToolErrorType;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
 import com.aiagent.agent.tool.model.ToolResultStatus;
 import com.aiagent.agent.tool.service.ToolExecutionErrorAnalyzer;
+import com.aiagent.agent.tool.service.ToolIdempotencyKeyGenerator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -31,9 +32,11 @@ import io.modelcontextprotocol.spec.McpSchema;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
@@ -267,6 +270,22 @@ class McpToolServiceTests {
     }
 
     @Test
+    void shouldAcceptNoDataResultWithQueryMetadata() {
+        // 1、无命中结果保留查询元数据；2、执行工具协议解析；
+        // 3、验证 Harness 不把可调整关键词的正常无数据误判为工具失败。
+        ToolCallback noDataTool = createMcpTool("search_code", arguments ->
+            "{\"status\":\"SUCCESS_NO_DATA\",\"description\":\"没有数据\","
+                + "\"result\":{\"query\":\"SeasonData assemble\",\"totalMatches\":0}}");
+
+        ToolExecutionResult result = execute(
+            createMcpToolCall("call-no-data-metadata", "search_code", "{}"), List.of(noDataTool));
+
+        assertThat(result.getStatus()).isEqualTo(ToolResultStatus.SUCCESS_NO_DATA);
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getResult().path("query").asText()).isEqualTo("SeasonData assemble");
+    }
+
+    @Test
     void shouldRejectContradictoryStructuredResult() {
         // 1、工具声明成功但返回 null；2、执行协议校验；
         // 3、按无效结果失败，避免模型误判成功。
@@ -305,21 +324,35 @@ class McpToolServiceTests {
     }
 
     @Test
-    void shouldRejectEmptyAndOversizedResultsWithoutRetry() {
-        // 1. 分别返回空结果和超大结果；2. 执行查询；3. 验证都只执行一次且不重试。
+    void shouldAcceptResultAboveModelPreviewLimitAndRejectOnlyAboveRawSafetyLimit() {
+        // 1、构造超过模型展示上限的合法结果；2、构造超过原始安全上限的响应；
+        // 3、验证前者正常进入后续快照流程，只拒绝真正异常的大响应。
         toolCallProperties.setMaxResultCharacters(1024);
-        ToolCallback emptyTool = createMcpTool("empty_query", arguments -> " ");
-        ToolCallback oversizedTool = createMcpTool("large_query", arguments -> "x".repeat(1025));
+        toolCallProperties.setMaxRawResultBytes(65536);
+        ToolCallback previewTool = createMcpTool("preview_query", arguments -> largeSuccessEnvelope(2048));
+        ToolCallback oversizedTool = createMcpTool("large_query", arguments -> largeSuccessEnvelope(65536));
 
-        ToolExecutionResult emptyResult = execute(
-            createMcpToolCall("call-4", "empty_query", "{}"), List.of(emptyTool, oversizedTool));
+        ToolExecutionResult previewResult = execute(
+            createMcpToolCall("call-4", "preview_query", "{}"), List.of(previewTool, oversizedTool));
         ToolExecutionResult oversizedResult = execute(
-            createMcpToolCall("call-5", "large_query", "{}"), List.of(emptyTool, oversizedTool));
+            createMcpToolCall("call-5", "large_query", "{}"), List.of(previewTool, oversizedTool));
 
-        assertThat(emptyResult.getErrorType()).isEqualTo(ToolErrorType.EMPTY_RESULT);
+        assertThat(previewResult.isSuccess()).isTrue();
+        assertThat(previewResult.getResult().path("content").asText()).hasSize(2048);
         assertThat(oversizedResult.getErrorType()).isEqualTo(ToolErrorType.RESULT_TOO_LARGE);
-        assertThat(emptyResult.getAttempts()).isEqualTo(1);
         assertThat(oversizedResult.getAttempts()).isEqualTo(1);
+    }
+
+    @Test
+    void shouldRejectEmptyResultWithoutRetry() {
+        // 1、构造空工具结果；2、执行调用；3、验证空结果被明确拒绝且不重试。
+        ToolCallback emptyTool = createMcpTool("empty_query", arguments -> " ");
+
+        ToolExecutionResult result = execute(
+            createMcpToolCall("call-empty", "empty_query", "{}"), List.of(emptyTool));
+
+        assertThat(result.getErrorType()).isEqualTo(ToolErrorType.EMPTY_RESULT);
+        assertThat(result.getAttempts()).isEqualTo(1);
     }
 
     @Test
@@ -358,6 +391,29 @@ class McpToolServiceTests {
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.getAttempts()).isEqualTo(2);
         assertThat(executions).hasValue(2);
+    }
+
+    @Test
+    void shouldSendSameIdempotencyKeyOnEveryAttempt() {
+        // 1、首次收到远端 UNKNOWN；2、使用同一幂等键再次调用；3、确认结果成功。
+        AtomicInteger attempts = new AtomicInteger();
+        AtomicReference<Map<String, Object>> firstContext = new AtomicReference<>();
+        ToolCall toolCall = createMcpToolCall("call-id", "service_status", "{}");
+        PreparedToolExecution execution = PreparedToolExecution.executable(toolCall, (arguments, context) -> {
+            if (attempts.incrementAndGet() == 1) {
+                firstContext.set(context);
+                return "{\"status\":\"UNKNOWN\",\"description\":\"结果未确认\",\"result\":null}";
+            }
+            assertThat(context).isEqualTo(firstContext.get());
+            return successEnvelope();
+        }, "{}", "schema-hash");
+
+        ToolExecutionResult result = mcpToolClient.executeTool("task-1", execution);
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(attempts).hasValue(2);
+        assertThat(firstContext.get().get("idempotencyKey"))
+            .isEqualTo(ToolIdempotencyKeyGenerator.generate("task-1", "call-id"));
     }
 
     @Test
@@ -467,5 +523,11 @@ class McpToolServiceTests {
     private String successEnvelope() {
         return "{\"status\":\"SUCCESS\",\"description\":\"工具执行成功\","
             + "\"result\":{\"serviceStatus\":\"UP\"}}";
+    }
+
+    /** 构造指定正文长度的合法 MCP 结果，用于区分模型展示上限和原始安全上限。 */
+    private String largeSuccessEnvelope(int contentLength) {
+        return "{\"status\":\"SUCCESS\",\"description\":\"工具执行成功\","
+            + "\"result\":{\"content\":\"" + "x".repeat(contentLength) + "\"}}";
     }
 }

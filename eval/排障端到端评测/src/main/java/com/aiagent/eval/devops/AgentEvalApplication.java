@@ -80,7 +80,7 @@ public final class AgentEvalApplication {
 
     private static void printHelp() {
         System.out.println("用法: ./gradlew :eval:排障端到端评测:run --args=\"--suite smoke\"");
-        System.out.println("参数: --suite smoke|development|regression|test|full|entry_development");
+        System.out.println("参数: --suite smoke|development|regression|test|full|entry_development|blind_development");
         System.out.println("      --base-url http://localhost:8000 --limit 1 --case-id CASE_ID");
         System.out.println("      --compare-baseline PATH --write-baseline PATH");
         System.out.println("运行前需用 app.evaluation.enabled=true 启动 Agent 服务。");

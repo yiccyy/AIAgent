@@ -36,7 +36,7 @@ class ToolExecutionErrorAnalyzerTests {
 
         assertThat(rateLimited.errorType()).isEqualTo(ToolErrorType.RATE_LIMITED);
         assertThat(rateLimited.retryable()).isTrue();
-        assertThat(unavailable.errorType()).isEqualTo(ToolErrorType.TEMPORARY_UNAVAILABLE);
+        assertThat(unavailable.errorType()).isEqualTo(ToolErrorType.TRANSPORT_UNCERTAIN);
         assertThat(unavailable.retryable()).isTrue();
     }
 
@@ -59,7 +59,7 @@ class ToolExecutionErrorAnalyzerTests {
 
         assertThat(invalidArguments.errorType()).isEqualTo(ToolErrorType.INVALID_ARGUMENTS);
         assertThat(invalidArguments.retryable()).isFalse();
-        assertThat(internalError.errorType()).isEqualTo(ToolErrorType.TEMPORARY_UNAVAILABLE);
+        assertThat(internalError.errorType()).isEqualTo(ToolErrorType.TRANSPORT_UNCERTAIN);
         assertThat(internalError.retryable()).isTrue();
     }
 

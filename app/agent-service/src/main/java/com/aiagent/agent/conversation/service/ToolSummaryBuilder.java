@@ -5,6 +5,7 @@ import com.aiagent.agent.conversation.model.ToolProgressSummary;
 import com.aiagent.agent.conversation.model.ToolProgressSummary.Item;
 import com.aiagent.agent.llm.Llm;
 import com.aiagent.agent.llm.model.LlmMessage;
+import com.aiagent.agent.llm.model.ModelCallScope;
 import com.aiagent.agent.tool.model.ToolResult;
 
 import java.util.ArrayList;
@@ -87,7 +88,8 @@ public class ToolSummaryBuilder {
             + "\n本批新增工具结果：\n" + renderSources(sources);
         String result;
         try {
-            result = llm.generateSummary(List.of(LlmMessage.system(SUMMARY_PROMPT), LlmMessage.user(input)));
+            result = llm.generateSummary(List.of(LlmMessage.system(SUMMARY_PROMPT), LlmMessage.user(input)),
+                ModelCallScope.summaryProblem(problemId));
         } catch (RuntimeException exception) {
             throw AgentException.conflict("工具排障进度摘要生成失败，未压缩原始工具结果");
         }
@@ -178,7 +180,11 @@ public class ToolSummaryBuilder {
         StringBuilder content = new StringBuilder();
         for (ToolResult source : sources) {
             content.append("TOOL_RESULT toolCallId=").append(source.toolCallId())
-                .append(" toolName=").append(source.toolName()).append(" content=")
+                .append(" toolName=").append(source.toolName());
+            if (source.snapshotKey() != null && !source.snapshotKey().isBlank()) {
+                content.append(" snapshotKey=").append(source.snapshotKey());
+            }
+            content.append(" content=")
                 .append(source.content()).append('\n');
         }
         return content.toString();
@@ -295,6 +301,9 @@ public class ToolSummaryBuilder {
                 calls.add(result.toolCallId());
                 contents.add(result.content());
                 collectReferences(result.content(), evidence, snapshots, objectMapper);
+                if (result.snapshotKey() != null && !result.snapshotKey().isBlank()) {
+                    snapshots.add(result.snapshotKey());
+                }
             }
             return new ToolSummarySource(calls, evidence, snapshots, contents);
         }

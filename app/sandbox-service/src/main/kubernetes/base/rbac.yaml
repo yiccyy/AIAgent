@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sandbox-service
+  namespace: aiagent-sandbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sandbox-service-runtime
+  namespace: aiagent-sandbox
+rules:
+  # 管理确定名称的一次性任务，禁止修改 Deployment 等长期工作负载。
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # 源码 Secret 只允许当前命名空间内创建、读取和删除。
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sandbox-service-runtime
+  namespace: aiagent-sandbox
+subjects:
+  - kind: ServiceAccount
+    name: sandbox-service
+    namespace: aiagent-sandbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sandbox-service-runtime

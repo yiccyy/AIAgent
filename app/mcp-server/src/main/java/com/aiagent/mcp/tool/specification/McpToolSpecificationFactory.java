@@ -1,14 +1,18 @@
 package com.aiagent.mcp.tool.specification;
 
+import com.aiagent.mcp.client.McpUserContext;
 import com.aiagent.mcp.exception.McpToolSchemaMismatchException;
 import com.aiagent.mcp.tool.constant.ToolResultConstants;
 import com.aiagent.mcp.tool.service.McpToolPublicationService;
+import com.aiagent.mcp.tool.service.McpToolExecutionResult;
+import com.aiagent.mcp.tool.service.McpToolExecutionService;
 import com.aiagent.mcp.tool.service.McpToolSchemaHashService;
 
 import io.modelcontextprotocol.server.McpStatelessServerFeatures;
 import io.modelcontextprotocol.spec.McpSchema;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.RejectedExecutionException;
 import org.springframework.ai.util.json.schema.JsonSchemaGenerator;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -25,12 +29,15 @@ public class McpToolSpecificationFactory {
     private final McpToolSchemaHashService schemaHashService;
     private final ObjectMapper objectMapper;
     private final ObjectProvider<McpToolPublicationService> publicationServiceProvider;
+    private final McpToolExecutionService executionService;
 
     public McpToolSpecificationFactory(McpToolSchemaHashService schemaHashService, ObjectMapper objectMapper,
-        ObjectProvider<McpToolPublicationService> publicationServiceProvider) {
+        ObjectProvider<McpToolPublicationService> publicationServiceProvider,
+        McpToolExecutionService executionService) {
         this.schemaHashService = schemaHashService;
         this.objectMapper = objectMapper;
         this.publicationServiceProvider = publicationServiceProvider;
+        this.executionService = executionService;
     }
 
     /**
@@ -55,21 +62,31 @@ public class McpToolSpecificationFactory {
             .build();
     }
 
-    /** 统一完成发布校验、Schema 校验、类型转换和结果封装。 */
+    /** 1、绑定可信上游身份；2、校验发布与幂等归属；3、执行并封装结果；4、释放身份作用域。 */
     private <T> McpSchema.CallToolResult execute(McpSchema.CallToolRequest request, McpToolHandler<T> handler) {
-        Map<String, Object> envelope;
-        boolean error = false;
-        try {
+        try (McpUserContext ignored = McpUserContext.open(request.meta())) {
             //调用方请求来了之后，先判断下工具是否已经发布，未发布则拒绝调用
             publicationServiceProvider.getObject().ensureExposed(handler.getToolName());
+            Object key = request.meta() == null ? null : request.meta().get("idempotencyKey");
+            McpToolExecutionResult result = executionService.execute(key == null ? null : String.valueOf(key),
+                handler.getToolName(), McpUserContext.scopedArguments(request.arguments()),
+                () -> executeHandler(handler, request));
+            return serializeResult(result.getEnvelope(), result.isError());
+        } catch (RuntimeException exception) {
+            return serializeResult(failureEnvelope(exception), true);
+        }
+    }
+
+    /** 业务异常也必须作为工具终态保存，重复请求才能取得同一份错误结果。 */
+    private <T> McpToolExecutionResult executeHandler(McpToolHandler<T> handler,
+        McpSchema.CallToolRequest request) {
+        try {
             schemaHashService.validate(handler.getToolName(), request.meta());
             T toolRequest = objectMapper.convertValue(request.arguments(), handler.getRequestType());
-            envelope = handler.execute(toolRequest);
+            return new McpToolExecutionResult(handler.execute(toolRequest, request.meta()), false);
         } catch (RuntimeException exception) {
-            error = true;
-            envelope = failureEnvelope(exception);
+            return new McpToolExecutionResult(failureEnvelope(exception), true);
         }
-        return serializeResult(envelope, error);
     }
 
     private Map<String, Object> generateInputSchema(Class<?> requestType) {
@@ -97,10 +114,14 @@ public class McpToolSpecificationFactory {
         if (hasCause(exception, McpToolSchemaMismatchException.class)) {
             return emptyResultEnvelope(ToolResultConstants.REJECTED, ToolResultConstants.TOOL_DEFINITION_CHANGED);
         }
-        boolean uncertain = hasTimeoutCause(exception);
-        String status = uncertain ? ToolResultConstants.UNKNOWN : ToolResultConstants.FAILED;
-        String description = uncertain ? ToolResultConstants.RESULT_UNKNOWN : ToolResultConstants.EXECUTION_FAILED;
-        return emptyResultEnvelope(status, description);
+        if (exception instanceof RejectedExecutionException) {
+            return emptyResultEnvelope(ToolResultConstants.REJECTED, ToolResultConstants.RESOURCE_BUSY);
+        }
+        if (exception instanceof IllegalArgumentException) {
+            return emptyResultEnvelope(ToolResultConstants.REJECTED, ToolResultConstants.INVALID_REQUEST);
+        }
+        // 写操作的任意非参数异常都可能发生在下游生效后，必须由原幂等键重试核对。
+        return emptyResultEnvelope(ToolResultConstants.UNKNOWN, ToolResultConstants.RESULT_UNKNOWN);
     }
 
     private Map<String, Object> emptyResultEnvelope(String status, String description) {
@@ -114,15 +135,6 @@ public class McpToolSpecificationFactory {
     private boolean hasCause(Throwable throwable, Class<? extends Throwable> type) {
         for (Throwable current = throwable; current != null; current = current.getCause()) {
             if (type.isInstance(current)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean hasTimeoutCause(Throwable throwable) {
-        for (Throwable current = throwable; current != null; current = current.getCause()) {
-            if (current.getClass().getSimpleName().contains("Timeout")) {
                 return true;
             }
         }

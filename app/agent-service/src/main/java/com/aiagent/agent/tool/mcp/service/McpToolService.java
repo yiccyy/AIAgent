@@ -18,6 +18,7 @@ import com.aiagent.agent.tool.model.ToolExecutionFailure;
 import com.aiagent.agent.tool.model.ToolExecutionResult;
 import com.aiagent.agent.tool.model.ToolResultStatus;
 import com.aiagent.agent.tool.service.ToolExecutionErrorAnalyzer;
+import com.aiagent.agent.tool.service.ToolIdempotencyKeyGenerator;
 import com.aiagent.agent.observability.HarnessObserved;
 import com.aiagent.agent.observability.HarnessLog;
 
@@ -382,7 +383,12 @@ public class McpToolService {
         for (int attempt = 1; attempt <= toolCallProperties.getMaxAttemptsPerCall(); attempt++) {
             long attemptStartNanos = System.nanoTime();
             try {
-                String toolOutput = mcpTool.invoke(toolArguments, Map.of("expectedSchemaHash", schemaHash));
+                Map<String, Object> invocationContext = Map.of(
+                    "expectedSchemaHash", schemaHash,
+                    "taskId", taskId,
+                    "toolCallId", toolCall.id(),
+                    "idempotencyKey", ToolIdempotencyKeyGenerator.generate(taskId, toolCall.id()));
+                String toolOutput = mcpTool.invoke(toolArguments, invocationContext);
                 ToolExecutionResult result = validateToolOutput(toolCall, attempt, toolOutput)
                     .withSchemaHash(schemaHash);
                 if (result.getStatus() == ToolResultStatus.REJECTED) {
@@ -392,6 +398,14 @@ public class McpToolService {
                         .field("snapshotInvalidated", true).warn();
                 }
                 logAttempt(taskId, result, attemptStartNanos);
+                // MCP 已记录不确定结果时仍使用原幂等键重试，由执行记录和下游共同去重。
+                if (result.getStatus() == ToolResultStatus.UNKNOWN
+                    && attempt < toolCallProperties.getMaxAttemptsPerCall()) {
+                    if (!waitBeforeRetry()) {
+                        return buildInterruptedResult(toolCall, attempt);
+                    }
+                    continue;
+                }
                 return result;
             } catch (RuntimeException exception) {
                 ToolExecutionFailure failure = toolExecutionErrorAnalyzer.analyze(exception);
@@ -411,13 +425,13 @@ public class McpToolService {
         return lastResult;
     }
 
-    /** 校验 MCP 返回的统一结果协议，确保模型只能看到明确且大小受控的执行事实。 */
+    /** 校验 MCP 结果协议和原始响应安全上限，模型展示大小由后续格式化阶段控制。 */
     private ToolExecutionResult validateToolOutput(ToolCall toolCall, int attempt,
         String toolOutput) {
         if (toolOutput == null || toolOutput.isBlank()) {
             return buildErrorResult(toolCall, ToolErrorType.EMPTY_RESULT, false, attempt);
         }
-        if (toolOutput.length() > toolCallProperties.getMaxResultCharacters()) {
+        if (exceedsUtf8ByteLimit(toolOutput, toolCallProperties.getMaxRawResultBytes())) {
             return buildErrorResult(toolCall, ToolErrorType.RESULT_TOO_LARGE, false, attempt);
         }
         try {
@@ -426,6 +440,31 @@ public class McpToolService {
         } catch (JacksonException exception) {
             return buildErrorResult(toolCall, ToolErrorType.INVALID_RESULT, false, attempt);
         }
+    }
+
+    /**
+     * 按 UTF-8 字节数提前终止计算，避免为异常大结果再创建一份字节数组。
+     */
+    private boolean exceedsUtf8ByteLimit(String value, int maximumBytes) {
+        long bytes = 0;
+        for (int index = 0; index < value.length(); index++) {
+            char current = value.charAt(index);
+            if (current <= 0x7F) {
+                bytes++;
+            } else if (current <= 0x7FF) {
+                bytes += 2;
+            } else if (Character.isHighSurrogate(current) && index + 1 < value.length()
+                && Character.isLowSurrogate(value.charAt(index + 1))) {
+                bytes += 4;
+                index++;
+            } else {
+                bytes += 3;
+            }
+            if (bytes > maximumBytes) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 确认模型参数是合法 JSON 对象，避免非法输入进入远程 MCP 服务。 */
@@ -480,7 +519,9 @@ public class McpToolService {
                 && (!(result.isArray() || result.isObject()) || !result.isEmpty());
         }
         if (status == ToolResultStatus.SUCCESS_NO_DATA) {
-            return result != null && !result.isNull() && (result.isArray() || result.isObject()) && result.isEmpty();
+            // 无数据结果允许携带查询条件、提交版本等元数据，帮助模型调整下一次检索，
+            // 但仍禁止用普通文本伪装结构化无数据响应。
+            return result != null && !result.isNull() && (result.isArray() || result.isObject());
         }
         return result == null || result.isNull();
     }
@@ -496,9 +537,9 @@ public class McpToolService {
         }
     }
 
-    /** 将重试等待被中断转换为安全的临时不可用结果，避免吞掉线程中断信号。 */
+    /** 重试等待中断时保留远端结果未知语义，避免把已执行操作误记为确定失败。 */
     private ToolExecutionResult buildInterruptedResult(ToolCall toolCall, int attempt) {
-        return buildErrorResult(toolCall, ToolErrorType.TEMPORARY_UNAVAILABLE, false, attempt);
+        return buildErrorResult(toolCall, ToolErrorType.UNKNOWN, false, attempt);
     }
 
     /** 创建带调用标识、工具名和重试属性的标准错误结果，供落库和模型回填使用。 */

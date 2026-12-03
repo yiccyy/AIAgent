@@ -1,0 +1,53 @@
+{
+  "items": [
+    {
+      "id": "task:start",
+      "kind": "TASK_START",
+      "label": "任务开始",
+      "parentId": null,
+      "modelRound": null,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "SUCCEEDED",
+      "startedAt": "2026-11-23T07:09:20.171919Z",
+      "completedAt": "2026-11-23T07:09:20.171919Z",
+      "durationMs": null,
+      "errorClass": null,
+      "details": {
+        "mode": "KNOWLEDGE"
+      },
+      "missingFields": []
+    },
+    {
+      "id": "task:end",
+      "kind": "TASK_END",
+      "label": "任务结束",
+      "parentId": null,
+      "modelRound": null,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "COMPLETED",
+      "startedAt": "2026-11-23T07:09:30.171919Z",
+      "completedAt": "2026-11-23T07:09:30.171919Z",
+      "durationMs": null,
+      "errorClass": null,
+      "details": {
+        "outcome": null,
+        "currentStage": null
+      },
+      "missingFields": []
+    }
+  ],
+  "nextCursor": null,
+  "snapshotAt": "2026-11-23T07:32:01.866289Z",
+  "state": "OK",
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:01.882568Z",
+      "watermark": null
+    }
+  ],
+  "focusedNode": null
+}

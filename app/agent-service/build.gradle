@@ -2,6 +2,9 @@ dependencies {
     // Agent 使用 Spring MVC 接收请求，SseEmitter 只负责 HTTP 连接，业务代码保持普通同步写法。
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 
+    // 通过 Prometheus 直方图聚合多实例 TTFT，P95 不使用无法跨实例合并的本地分位数。
+    runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
+
     // 会话完整数据保存在 MySQL，MyBatis 的阻塞访问统一由数据库任务线程池隔离。
     implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:4.0.0'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
@@ -35,4 +38,18 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-mysql'
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     testRuntimeOnly 'com.h2database:h2'
+}
+
+// 管理员通过离线命令创建、轮换、停用或撤销会话；默认 CREATE 兼容既有显式初始化脚本。
+tasks.register('observationAdmin', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.aiagent.agent.observability.management.ObservationAdminCommand'
+}
+
+// 显式离线导入只接收已核验来源摘要与租户，不通过普通业务接口上传敏感评测正文。
+tasks.register('observationImport', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.aiagent.agent.observability.management.ObservationImportCommand'
 }

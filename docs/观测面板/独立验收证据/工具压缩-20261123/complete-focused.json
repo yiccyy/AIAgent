@@ -1,0 +1,56 @@
+{
+  "items": [
+    {
+      "id": "task:start",
+      "kind": "TASK_START",
+      "label": "任务开始",
+      "parentId": null,
+      "modelRound": null,
+      "batchNo": null,
+      "toolCallId": null,
+      "status": "SUCCEEDED",
+      "startedAt": "2026-11-23T07:09:20.171919Z",
+      "completedAt": "2026-11-23T07:09:20.171919Z",
+      "durationMs": null,
+      "errorClass": null,
+      "details": {
+        "mode": "KNOWLEDGE"
+      },
+      "missingFields": []
+    }
+  ],
+  "nextCursor": "Z-uXzbV6fviBq9rfmhJYgTAPhTiHj8lUFouXgtDrm9TLPaPGrIQQHoe5U0QmZIVLjyIUJkoVf5R_xVCbE8HGSZhAyukYuQYh7tcARI7T1fA13Xzgh_uMFsup9BcUWe6Yoq622HiNViMDLC41UD-oM2pUIpH1_g9JnIjhnMgrAemFU6JQFpiK7jOdTQUdpVYM9cOCZNd_uqr9Os2LciESPutYuz1XvTPKXNqX_8TuOFTBnPqKdHjRnJWCv0WXaJ0",
+  "snapshotAt": "2026-11-23T07:32:02.702496Z",
+  "state": "OK",
+  "sources": [
+    {
+      "source": "TASK_TIMELINE",
+      "state": "OK",
+      "checkedAt": "2026-11-23T07:32:02.724431Z",
+      "watermark": null
+    }
+  ],
+  "focusedNode": {
+    "id": "stage:76ad3aaf-3abd-4cd0-b1d5-dbadb1a722f6",
+    "kind": "CONTEXT_COMPRESS",
+    "label": "上下文压缩",
+    "parentId": "model:1",
+    "modelRound": 1,
+    "batchNo": null,
+    "toolCallId": null,
+    "status": "SUCCEEDED",
+    "startedAt": "2026-11-23T07:09:21.171919Z",
+    "completedAt": "2026-11-23T07:09:23.171919Z",
+    "durationMs": 2000,
+    "errorClass": null,
+    "details": {
+      "taskStatus": "FAILED",
+      "tokenAfter": 4000,
+      "resultCount": null,
+      "tokenBefore": 12000,
+      "tokenBudget": 8000,
+      "recordedStatus": "SUCCEEDED"
+    },
+    "missingFields": []
+  }
+}

@@ -10,7 +10,7 @@ management:
     web:
       exposure:
         # 服务内部端点也遵循最小暴露原则，防止后续误开放敏感信息。
-        include: health,info
+        include: health,info,prometheus
 
 app:
   elasticsearch:

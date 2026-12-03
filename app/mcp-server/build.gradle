@@ -2,8 +2,49 @@ dependencies {
     // MCP 使用 Spring MVC Streamable-HTTP 传输，为 Agent 提供标准工具和资源协议入口。
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.ai:spring-ai-starter-mcp-server-webmvc'
+    // 工具执行记录由数据库持久化，保证多实例重试共享同一幂等状态。
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    runtimeOnly 'com.mysql:mysql-connector-j'
 
     // Lombok 只负责构造器等样板代码，工具业务逻辑仍保持显式实现。
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
+    // 独立压测日志副本使用只读 H2 索引库，不复用工具执行记录数据库。
+    runtimeOnly 'com.h2database:h2'
+}
+
+sourceSets {
+    loadtest {
+        java.srcDir rootProject.file('loadtest/java')
+        compileClasspath += sourceSets.main.output + configurations.runtimeClasspath + configurations.testRuntimeClasspath
+        runtimeClasspath += output + compileClasspath
+    }
+    preparationBridge {
+        java.srcDir rootProject.file('loadtest/bridge-java')
+        compileClasspath += sourceSets.main.output + configurations.testRuntimeClasspath
+        runtimeClasspath += output + compileClasspath
+    }
+}
+
+dependencies {
+    preparationBridgeImplementation project(':app:agent-service')
+}
+
+tasks.register('verifyPreparedAgentMcp', JavaExec) {
+    description = '在进程内校验 Agent 与 MCP 的工具、身份和幂等契约，不监听端口。'
+    classpath = sourceSets.preparationBridge.runtimeClasspath
+    mainClass = 'com.aiagent.loadtest.VerifyAgentMcpConnection'
+    doFirst {
+        def agent = configurations.testRuntimeClasspath.files.find { it.name.startsWith('byte-buddy-agent-') }
+        if (agent == null) {
+            throw new GradleException('缺少测试 agent，不能执行进程内契约验证')
+        }
+        jvmArgs "-javaagent:${agent.absolutePath}"
+    }
+}
+
+tasks.register('prepareMockLogDatabase', JavaExec) {
+    description = '离线导入已有日志和当前场景，创建独立压测索引库；不启动服务。'
+    classpath = sourceSets.loadtest.runtimeClasspath
+    mainClass = 'com.aiagent.mcp.loadtest.PrepareMockLogDatabase'
 }

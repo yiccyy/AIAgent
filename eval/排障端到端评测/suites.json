@@ -18,6 +18,33 @@
         "E2E-DEV-CLARIFY-PLAYBACK"
       ]
     },
+    "code_read_smoke": {
+      "description": "代码阅读闭环：验证日志证据不足后继续查询运行版本、搜索代码并读取根因实现。",
+      "case_ids": [
+        "E2E-DEV-CODE-BASELINE-ASSEMBLER"
+      ]
+    },
+    "ttft_reference": {
+      "description": "TTFT 链路参考集：覆盖完整排查、查无证据、信息不足和跨团队协作，不用于计算 P95。",
+      "case_ids": [
+        "E2E-DEV-GOLD-PAYWALL-TIMEOUT",
+        "E2E-DEV-PARTIAL-MISSING-TRACE",
+        "E2E-DEV-CLARIFY-PLAYBACK",
+        "E2E-DEV-COLLAB-CLIENT-REPORT"
+      ]
+    },
+    "blind_development": {
+      "description": "盲出题新增开发集：公开题面与私有判定分离，执行时才合并，不改动原有 Case。",
+      "case_file": "盲测新增开发集/manifest.json",
+      "case_ids": [
+        "C-7Q2M9X4K",
+        "C-3N8V5R1P",
+        "C-6K1T4W9H",
+        "C-2F7J8L5S",
+        "C-9D4P1Y6B",
+        "C-5R8C2M7A"
+      ]
+    },
     "development": {
       "description": "开发调优集：覆盖五类 Agent 行为，不用于最终成果数字。",
       "case_ids": [

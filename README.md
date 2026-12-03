@@ -23,8 +23,8 @@ AIAgent 是一个采用 Gradle 多模块大仓模式的 Java Agent 微服务项�
 - `rag-service` 使用 WebMVC 暴露内部接口，使用 Reactor WebClient 调用硅基流动模型和 Elasticsearch。
 
 `agent-service` 已接入阿里云百炼。百炼通过 OpenAI 兼容协议提供流式输出和工具调用，项目继续使用 Spring AI
-2.0 的统一模型 API。会话、消息、任务和工具执行的完整数据保存在 MySQL；Redis 只保存七天会话缓存、
-会话任务锁、取消通知和二十四小时 SSE 事件。
+2.0 的统一模型 API。会话、消息、任务、工具执行、取消状态和待投递事件保存在 MySQL；Redis 保存七天会话缓存
+和二十四小时 SSE 事件副本。任务执行和最终结果不以 Redis 可用性为前提。
 
 ## 目录结构
 
@@ -80,7 +80,7 @@ com.aiagent.agent
 └── exception       # 统一业务异常与错误码
 ```
 
-会话入口是 `TaskLifecycleService.startTask()`，模型闭环入口是 `AgentLoopService.executeTask()`。MyBatis 阻塞调用统一在专用
+会话入口是 `TaskLifecycleService.submitTask()`，模型闭环入口是 `AgentLoopService.executeTask()`。MyBatis 阻塞调用统一在专用
 线程池执行，不占用 WebFlux 事件线程。
 
 Reactor 链的阅读方法、操作符翻译和当前 Agent 主链图，见
@@ -100,7 +100,7 @@ Reactor 链的阅读方法、操作符翻译和当前 Agent 主链图，见
 1. 后端校验租户、用户、重复请求标识和上一条助手消息，再在事务中创建任务及消息占位。
 2. Harness 注入本次任务使用的系统提示词、摘要、最近成功消息和当前用户消息，并读取 MCP 工具列表。
 3. 模型输出文本增量或 `tool_calls`；Harness 执行工具并把脱敏结果返回给模型。
-4. USER、ASSISTANT、SYSTEM、工具执行记录和任务结果写入 MySQL，SSE 同时写入 Redis Stream。
+4. USER、ASSISTANT、SYSTEM、工具执行记录、任务结果和事件先写入 MySQL；事件按任务内顺序异步投递 Redis Stream。
 5. 失败或取消的部分回答会被保留，但不进入后续上下文；服务实例失联后任务会被标记为失败，工具不会自动再次执行。
 
 ## 会话历史与缓存
@@ -109,6 +109,8 @@ MySQL 业务表由公司数据库平台发布 DDL，完整建表语句维护在
 `app/agent-service/src/main/resources/db/agent-service-schema.sql`，包括：`conversation`、
 `conversation_message`、`agent_task`、`tool_execution`、`conversation_summary`、
 `possible_reason`、`evidence`、`reason_evidence_relation`、`agent_event`。应用启动不负责创建或变更数据库表。
+已有环境发布本次任务交互改造前，需先执行 `app/agent-service/src/main/resources/db/agent-service-v11-task-request-hash.sql`；
+新环境使用完整建表语句即可。旧任务没有完整提交参数指纹，重复提交同一旧幂等键会明确拒绝，不会猜测并返回可能不对应的答案。
 
 这里的“长期”表示会话完整历史会长期保存，并不等同于用户画像或跨会话偏好记录；后者需要单独建模。
 
@@ -178,17 +180,31 @@ curl --request POST http://localhost:8000/api/v1/conversations \
   --data '{}'
 ```
 
-再使用返回的会话 ID 发起流式任务，请求中不上传历史消息：
+前端使用返回的会话 ID 创建后台任务，请求中不上传历史消息；同一次提交重试必须复用
+`Idempotency-Key`：
 
 ```bash
-curl --no-buffer --request POST http://localhost:8000/api/v1/conversations/{conversationId}/tasks \
-  --header 'Accept: text/event-stream' \
+curl --request POST http://localhost:8000/api/v1/conversations/{conversationId}/tasks/submit \
   --header 'Content-Type: application/json' \
   --header 'Idempotency-Key: 84eeb586-d874-47e8-9c8a-37d8e18a9217' \
   --data '{"content":"检查 order-service 当前状态并说明异常原因","previousAssistantMessageId":null}'
 ```
 
-响应按照真实执行顺序持续返回 SSE 事件。以下示例省略了部分文本增量：
+响应中的 `taskId` 用于独立订阅事件：
+
+```bash
+curl --no-buffer http://localhost:8000/api/v1/tasks/{taskId}/events \
+  --header 'Accept: text/event-stream'
+```
+
+断线后重连时携带最后处理成功的事件 ID，后端从 Redis Stream 的下一条事件继续读取。
+Redis 不可用时后台任务继续执行，事件留在数据库等待有序补发；事件连接定期核对数据库终态。
+页面通过 `GET /api/v1/tasks/{taskId}/status` 轻量核对终态，结束后才读取时间线和完整消息。
+任务已经结束时，事件接口返回数据库终态；完整回答仍可通过会话消息接口读取。
+如果创建请求的响应丢失，客户端用同一请求体和同一 `Idempotency-Key` 重试提交；
+服务端在会话事务内核对参数并返回原任务标识，不会重复触发模型和工具。
+
+事件接口按照真实执行顺序持续返回 SSE。以下示例省略了部分文本增量：
 
 ```text
 event: task_started

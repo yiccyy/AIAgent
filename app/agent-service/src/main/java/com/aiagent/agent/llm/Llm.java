@@ -3,6 +3,7 @@ package com.aiagent.agent.llm;
 import com.aiagent.agent.llm.model.LlmChunk;
 import com.aiagent.agent.llm.model.LlmMessage;
 import com.aiagent.agent.llm.model.LlmRequest;
+import com.aiagent.agent.llm.model.ModelCallScope;
 
 import java.util.List;
 import reactor.core.publisher.Flux;
@@ -23,6 +24,16 @@ public interface Llm {
 
     /** 同步生成会话摘要，供同步任务上下文构建流程调用。 */
     String generateSummary(List<LlmMessage> messages);
+
+    /** 带显式来源的摘要边界，辅助调用不借用主循环轮次。 */
+    default String generateSummary(List<LlmMessage> messages, ModelCallScope scope) {
+        return generateSummary(messages);
+    }
+
+    /** 响应式来源在调用时捕获，不能依赖执行线程继承请求身份。 */
+    default Mono<String> generateSummaryReactive(List<LlmMessage> messages, ModelCallScope scope) {
+        return generateSummaryReactive(messages);
+    }
 
     /** 检查当前应用的模型能力是否已经装配。 */
     void checkConfigured();

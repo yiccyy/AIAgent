@@ -116,9 +116,15 @@ public class EvidenceRegistrationService {
         conversationMapper.insertAgentEvent(event);
     }
 
-    /** 根据工具名称识别线上数据类型，未知工具默认归入日志，避免伪造证据来源。 */
+    /** 根据工具名称识别证据类型，代码和发布证据独立归类，未知工具默认归入日志。 */
     private String resolveSourceType(String toolName) {
         String normalized = toolName == null ? "" : toolName.toLowerCase(Locale.ROOT);
+        if (normalized.contains("search_code") || normalized.contains("read_code")) {
+            return "CODE";
+        }
+        if (normalized.contains("release")) {
+            return "RELEASE";
+        }
         if (normalized.contains("knowledge") || normalized.contains("search_knowledge")) {
             return "KNOWLEDGE";
         }

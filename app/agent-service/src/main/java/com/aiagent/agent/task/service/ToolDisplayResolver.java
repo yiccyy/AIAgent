@@ -1,6 +1,7 @@
 package com.aiagent.agent.task.service;
 
 import com.aiagent.agent.tool.model.ToolExecutionResult;
+import com.aiagent.agent.tool.model.ToolErrorType;
 
 import java.util.Locale;
 
@@ -21,7 +22,7 @@ public final class ToolDisplayResolver {
         if (normalized.contains("search_knowledge") || normalized.contains("knowledge")) {
             return "检索知识库";
         }
-        if (normalized.contains("metric")) {
+        if (normalized.contains("metric") || normalized.equals("query_moni") || normalized.equals("query_moni_http")) {
             return "查询服务指标";
         }
         if (normalized.contains("trace")) {
@@ -45,7 +46,7 @@ public final class ToolDisplayResolver {
             case SUCCESS -> result.getEvidenceIds().isEmpty()
                 ? "查询完成" : "查询完成，已记录 " + result.getEvidenceIds().size() + " 条证据";
             case SUCCESS_NO_DATA -> "查询完成，未找到匹配数据";
-            case REJECTED -> "本次查询未执行";
+            case REJECTED -> rejectionSummary(result.getErrorType() == null ? null : result.getErrorType().name());
             case FAILED -> "查询失败，未获得有效结果";
             case UNKNOWN -> "查询结果未知";
         };
@@ -69,6 +70,11 @@ public final class ToolDisplayResolver {
 
     /** 根据数据库状态和证据数量生成安全摘要，避免向前端返回 result_sent_to_model。 */
     public static String summary(String lifecycleStatus, int evidenceCount) {
+        return summary(lifecycleStatus, evidenceCount, null);
+    }
+
+    /** 历史摘要使用已持久化错误类型，与实时事件展示一致；旧数据没有错误类型时保留通用描述。 */
+    public static String summary(String lifecycleStatus, int evidenceCount, String errorType) {
         if ("SUCCEEDED".equals(lifecycleStatus)) {
             return evidenceCount == 0 ? "查询完成" : "查询完成，已记录 " + evidenceCount + " 条证据";
         }
@@ -78,12 +84,26 @@ public final class ToolDisplayResolver {
         if ("RUNNING".equals(lifecycleStatus)) {
             return "正在查询";
         }
-        if ("REJECTED".equals(lifecycleStatus) || "CANCELLED".equals(lifecycleStatus)) {
+        if ("REJECTED".equals(lifecycleStatus)) {
+            return rejectionSummary(errorType);
+        }
+        if ("CANCELLED".equals(lifecycleStatus)) {
             return "本次查询未执行";
         }
         if ("UNKNOWN".equals(lifecycleStatus) || "TIMEOUT".equals(lifecycleStatus)) {
             return "查询结果未知";
         }
         return "查询失败，未获得有效结果";
+    }
+
+    /** 只按固定错误类型输出安全文案，不透传原始异常、凭证或权限系统内部信息。 */
+    private static String rejectionSummary(String errorType) {
+        if (ToolErrorType.PERMISSION_DENIED.name().equals(errorType)) {
+            return "无权限，查询未执行";
+        }
+        if (ToolErrorType.PERMISSION_CHECK_UNAVAILABLE.name().equals(errorType)) {
+            return "权限校验暂不可用，查询未执行";
+        }
+        return "本次查询未执行";
     }
 }

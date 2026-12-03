@@ -4,8 +4,10 @@ import com.aiagent.agent.common.exception.AgentException;
 import com.aiagent.agent.conversation.model.ToolProgressSummary;
 import com.aiagent.agent.conversation.model.ToolProgressSummary.Item;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -89,6 +91,20 @@ public class ToolSummaryCodec {
         return content.toString();
     }
 
+    /** 返回当前问题摘要已覆盖的工具调用，供后续安全移除原始工具交互。 */
+    public Set<String> readToolCallIds(String value, String problemId) {
+        if (value == null || value.isBlank()) {
+            return Set.of();
+        }
+        ToolProgressSummary summary = readOrCreate(value, problemId);
+        Set<String> toolCallIds = new LinkedHashSet<>();
+        collectToolCallIds(toolCallIds, summary.getCompletedChecks());
+        collectToolCallIds(toolCallIds, summary.getConfirmedFindings());
+        collectToolCallIds(toolCallIds, summary.getExcludedDirections());
+        collectToolCallIds(toolCallIds, summary.getPendingItems());
+        return Set.copyOf(toolCallIds);
+    }
+
     /** 创建当前版本的空摘要。 */
     public ToolProgressSummary empty(String problemId) {
         ToolProgressSummary summary = new ToolProgressSummary();
@@ -115,6 +131,13 @@ public class ToolSummaryCodec {
     private void appendValues(StringBuilder content, String label, List<?> values) {
         if (values != null && !values.isEmpty()) {
             content.append("  ").append(label).append("：").append(values).append('\n');
+        }
+    }
+
+    /** 汇总摘要条目显式引用的工具调用标识，不从文本推断关联。 */
+    private void collectToolCallIds(Set<String> target, List<Item> items) {
+        for (Item item : items) {
+            item.getToolCallIds().stream().filter(id -> id != null && !id.isBlank()).forEach(target::add);
         }
     }
 

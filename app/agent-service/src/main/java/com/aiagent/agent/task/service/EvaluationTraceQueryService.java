@@ -8,9 +8,11 @@ import com.aiagent.agent.problem.entity.EvidenceEntity;
 import com.aiagent.agent.task.api.EvaluationTraceResponse;
 import com.aiagent.agent.task.api.EvaluationTraceResponse.EvaluationAnswerClaim;
 import com.aiagent.agent.task.api.EvaluationTraceResponse.EvaluationEvidence;
+import com.aiagent.agent.task.api.EvaluationTraceResponse.EvaluationModelCall;
 import com.aiagent.agent.task.api.EvaluationTraceResponse.EvaluationToolCall;
 import com.aiagent.agent.task.entity.AnswerClaimEntity;
 import com.aiagent.agent.task.entity.AgentTaskEntity;
+import com.aiagent.agent.task.entity.ModelCallUsageEntity;
 import com.aiagent.agent.task.entity.ToolExecutionEntity;
 
 import java.util.List;
@@ -39,10 +41,12 @@ public class EvaluationTraceQueryService {
                 throw AgentException.notFound("任务不存在");
             }
             List<ToolExecutionEntity> tools = conversationMapper.listToolExecutions(taskId);
+            List<ModelCallUsageEntity> modelCalls = conversationMapper.listModelCallUsages(taskId);
             List<EvidenceEntity> evidences = conversationMapper.listEvidence(taskId);
             List<AnswerClaimEntity> claims = conversationMapper.listAnswerClaims(taskId, task.getProblemId());
             return new EvaluationTraceResponse(task.getId(), task.getStatus(), task.getOutcome(),
                 findFinalAnswer(task), task.getErrorCode(), task.getErrorMessage(),
+                modelCalls.stream().map(this::toModelCall).toList(),
                 tools.stream().map(this::toToolCall).toList(),
                 evidences.stream().map(this::toEvidence).toList(), claims.stream()
                     .map(claim -> toAnswerClaim(claim, task.getProblemId())).toList());
@@ -60,7 +64,15 @@ public class EvaluationTraceQueryService {
 
     private EvaluationToolCall toToolCall(ToolExecutionEntity tool) {
         return new EvaluationToolCall(tool.getId(), tool.getToolCallId(), tool.getToolName(),
-            tool.getArgumentsJson(), tool.getResultSentToModel(), tool.getStatus(), tool.getErrorMessage());
+            tool.getArgumentsJson(), tool.getResultSentToModel(), tool.getStatus(), tool.getErrorType(),
+            tool.getErrorMessage(), tool.getAttempts(), tool.getDurationMs());
+    }
+
+    /** 把持久化用量转换为只读评测模型，缺失 Token 保持为空而不是误报为零。 */
+    private EvaluationModelCall toModelCall(ModelCallUsageEntity usage) {
+        return new EvaluationModelCall(usage.getModelRequestNumber(), usage.getUsageSource(),
+            usage.getPromptTokens(), usage.getCompletionTokens(), usage.getTotalTokens(),
+            usage.getFirstTokenDurationMs(), usage.getDurationMs(), usage.getStatus(), usage.getErrorType());
     }
 
     private EvaluationEvidence toEvidence(EvidenceEntity evidence) {

@@ -5,6 +5,6 @@ package com.aiagent.agent.tool.service;
  */
 public interface ToolResultSnapshotStore {
 
-    /** 保存大工具结果的原始快照，并返回供模型回读的 KV key。 */
+    /** 保存工具结果的原始快照，并返回供模型回读的 KV key。 */
     ToolResultSnapshotReference save(ToolResultSnapshot snapshot);
 }

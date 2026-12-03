@@ -1,0 +1,18 @@
+{
+  "tenant": "core-acceptance-20261119",
+  "tasks": {
+    "allNotExecuted": "aea654f5-8712-4c8e-a51a-e556d59bf5ee",
+    "missingStart": "68de5074-82d1-498e-aac7-f70e5075350b",
+    "lostTerminal": "3681a5f3-32c8-421c-a303-9035782f67dc",
+    "overlap": "86fde1a0-1a10-483a-8cbb-de61c8a61258",
+    "zero": "cfaead0a-3c6a-4d52-8122-b82d10732e69",
+    "long": "ea695795-77a5-4eec-9449-a7c08937a28d",
+    "longNode": "stage:244a8a00-06bf-4102-bec6-80afb8c677e7",
+    "crossWindow": "df2c9263-845a-4e35-baed-ecdd34199dd5"
+  },
+  "window": {
+    "from": "2026-11-22T10:00:00+00:00",
+    "to": "2026-11-22T11:00:00+00:00"
+  },
+  "note": "独立构建的受控元数据，不代表真实执行"
+}
