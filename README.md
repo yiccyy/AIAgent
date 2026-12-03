@@ -33,12 +33,6 @@ AIAgent 是一个 Java 排障智能体，支持问题排查（`PROBLEM`）和知
 4. 下一轮模型根据工具结果继续取证或结束任务。大结果以预览和快照回读入口返回；排障任务可将假设、证据及其引用持久化，供后续判断和结论校验。
 5. 任务事件先写 MySQL，再按任务内顺序投递 Redis Stream，由独立 SSE 接口发送。关闭页面只断开订阅。显式取消写入 MySQL；执行实例失联且租约过期时，任务收尾为 `INTERRUPTED`。
 
-### 模型与上下文预算
-
-模型连接由 `app.llm` 配置。排障上下文的设计参考是 **Qwen 3.x 的 128K 部署窗口**。每次请求前，Harness 按实际消息和工具定义估算输入，超过 `app.conversation.max-context-tokens=64000` 时依次尝试工具结果老化、旧工具交互折叠和全量摘要，满足预算即停止。
-
-单条工具结果按 4,096 个字符做展示预算，约合 2K 估算 token。一轮最多 4 个工具，共享 8,192 估算 token 的结果预算。设计目标是让前半段推理保留原始证据，带较长会话历史时可能在第 5～6 轮取证后触发压缩。实际轮次取决于历史长度和结果大小，单个任务最多调用工具 12 次。[阈值推算与验证边界](docs/上下文预算上线验收方案.md)
-
 ### 配置与源码入口
 
 - `agent-prompt.yml` 通过 `spring.config.import` 加载，用 `app.prompt` 分别配置知识答疑与问题排查的提示词。
@@ -230,12 +224,14 @@ curl --request POST http://localhost:8201/internal/v1/rag/search \
 
 ### 问题排查优化点
 
-入口服务确认门禁：`findServiceEntry` 仅返回候选。若召回错误，Agent 可能沿错误 `appId` 继续排查。
+1、入口服务确认门禁：`findServiceEntry` 仅返回候选。若召回错误，Agent 可能沿错误 `appId` 继续排查。
 后续由 Harness 保存候选状态，先执行低成本实时验证；获得关联证据后才确认并深入排查，验证失败则切换候选、
 重新检索或向用户补充提问，避免错误路径持续放大。
 
-只有出现稳定且被至少两个领域复用的代码时，再增加 `shared/shared-kernel`。不要先建立泛化的 `common`，
+2、只有出现稳定且被至少两个领域复用的代码时，再增加 `shared/shared-kernel`。不要先建立泛化的 `common`，
 否则领域对象、异常和工具类容易无边界地堆积。
 
-RAG 内部先在 `rag-service` 中按 ingestion、retrieval、rerank 等包隔离。只有扩缩容、数据一致性或团队归属
+***不过查看代码，其实不需要沙箱，这块复杂了***
+
+2、RAG 内部先在 `rag-service` 中按 ingestion、retrieval、rerank 等包隔离。只有扩缩容、数据一致性或团队归属
 明显不同，再将它们升级为独立微服务。
